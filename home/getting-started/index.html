@@ -78,7 +78,7 @@
   </main>
 
   <footer>
-    <p><a href="/">FF Historian</a> · Questions about ESPN? See <a href="https://helper.ffhistorian.com/espn-setup">Connecting ESPN</a>. · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a></p>
+    <p><a href="/">FF Historian</a> · Questions about ESPN? See <a href="https://helper.ffhistorian.com/espn-setup">Connecting ESPN</a>. Stuck? <a href="/profile/#help">Help &amp; Feedback</a>. · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a></p>
   </footer>
 </div>
 
@@ -94,15 +94,16 @@ const MYRANKS = "https://myranks.ffhistorian.com";
 const escH = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const getJson = (url) => fetch(url, { credentials: "include" }).then(r => (r.ok ? r.json() : null)).catch(() => null);
 
+const PROFILE = "/profile/";   // tabs: #account · #connections · #contending · #security · #help
 const STEPS = [
   {
     key: "account", title: "Create your account", req: true,
-    body: "An email and password. We email a 6-digit code to confirm it's you. One account signs you in to League Assist, My Ranks, the Record Book and Playoff Pools.",
+    body: "Continue with Google, or use an email and password (we email a 6-digit code to confirm it's you). One account signs you in to League Assist, My Ranks, the Record Book and Playoff Pools.",
     get: ["Your settings and rankings saved to your account, on every device",
           "Opening any Sleeper league in the Record Book",
           "Ask Madden, the ROI Tracker, saved Scoreboard favourites"],
     skip: ["League Assist still works, but you type your Sleeper username every visit",
-           "Nothing is saved between devices; no My Ranks, no ESPN"],
+           "Nothing is saved between devices; no My Ranks, no ESPN, MFL or Yahoo"],
     action: u => u
       ? `<span class="gs-hint">Signed in as ${escH(u.name || u.email)}.</span>`
       : `<button class="gs-btn" onclick="openAuth('register')">Create an account</button>
@@ -111,51 +112,64 @@ const STEPS = [
   },
   {
     key: "sleeper", title: "Add your Sleeper username", req: true,
-    body: "The username you sign in to Sleeper with (not your team name). It's how every tool finds your leagues.",
+    body: "On your profile, under Connections → Sleeper. It's the username you sign in to Sleeper with (not your team name), and it's how every tool finds your leagues.",
     get: ["League Assist loads all your Sleeper leagues automatically",
           "Your leagues listed in the Record Book",
           "League switchers in the League Analyzer and Trade Analyzer"],
     skip: ["League Assist asks for a username each time",
            "No “Your leagues” anywhere"],
-    action: () => `<a class="gs-btn" href="/profile/">Add it on your profile</a>`,
+    action: () => `<a class="gs-btn" href="${PROFILE}#connections">Open Connections</a>`,
     check: u => !!u?.sleeper_username,
   },
   {
     key: "token", title: "Add your Sleeper token", req: false,
-    body: "Lets League Assist make changes in Sleeper for you. It's stored encrypted and only used for the actions below. Your profile page shows how to copy it from sleeper.com.",
+    body: "Also under Connections → Sleeper, which shows how to copy it from sleeper.com. It lets League Assist make changes in Sleeper for you; it's stored encrypted and only used for the actions below.",
     get: ["Apply an optimized lineup, in one league or all of them",
           "Injury Swap: replace an Out player in every league in one go",
           "See your open trades, send offers, Mass Offers"],
     skip: ["Everything stays read-only: you can preview an optimal lineup but set it yourself in Sleeper",
            "No trade offers from League Assist"],
-    action: () => `<a class="gs-btn" href="/profile/">Add it on your profile</a>`,
+    action: () => `<a class="gs-btn" href="${PROFILE}#connections">Open Connections</a>`,
     check: u => !!u?.has_token,
   },
   {
     key: "espn", title: "Connect ESPN", req: false,
-    body: "Only if you play on ESPN. Two cookies from espn.com connect your private leagues; League Assist can then find them for you.",
+    body: "Only if you play on ESPN. Paste two cookies from espn.com under Connections → ESPN, then press Find my leagues and your private leagues are found for you.",
     get: ["ESPN leagues alongside Sleeper ones: summaries and playoff odds, lineups, the scoreboard, both analyzers, the draft tracker",
           "Your ESPN leagues counted in Scout, Players and Root For Me"],
     skip: ["League Assist shows your Sleeper leagues only"],
     action: () => `<a class="gs-btn" href="${HELPER}/espn-setup">How to connect ESPN</a>
-                   <a class="gs-btn ghost" href="/profile/">Profile</a>`,
+                   <a class="gs-btn ghost" href="${PROFILE}#connections">Open Connections</a>`,
     check: async () => { const d = await getJson(`${HELPER}/api/espn/settings`); return !!(d?.has_credentials && (d.league_ids || []).length); },
   },
   {
+    key: "other", title: "Connect MFL or Yahoo", req: false,
+    body: "Only if you play there. Under Connections: sign in to MFL (your password goes to MFL once and is never stored) or add any public MFL league by its id. Yahoo connects with one click once Yahoo approves the site. Both are read-only for now.",
+    get: ["MFL and Yahoo leagues in League Summaries, Players, Waivers, Scout, lineup previews, the Scoreboard and both analyzers",
+          "Their history in the Record Book"],
+    skip: ["Those leagues aren't counted anywhere",
+           "Setting lineups and sending trades stay Sleeper-only either way"],
+    action: () => `<a class="gs-btn" href="${PROFILE}#connections">Open Connections</a>`,
+    check: async () => {
+      const [m, y] = await Promise.all([getJson(`${HELPER}/api/mfl/settings`), getJson(`${HELPER}/api/yahoo/settings`)]);
+      return (m?.leagues || []).length > 0 || !!(y?.connected && (y.leagues || []).length);
+    },
+  },
+  {
     key: "roles", title: "Tag your leagues: contending or rebuilding", req: false,
-    body: "In Root For Me, mark each league as a contender or a rebuilder, and optionally how much money is on it.",
-    get: ["Contender / Rebuilder filters on Players, the Weekly Recap and the Scoreboard",
-          "Root For Me: which players to root for this week, weighted by what's at stake",
+    body: "On your profile's Contending tab, tick the leagues you're trying to win and, optionally, how much money is on each. It saves as you go. You can also tick a league from League Summaries or the League Analyzer.",
+    get: ["Root For Me and the Monday Night Miracle: who to root for, weighted by what's at stake",
+          "Contender / Rebuilder filters on Players, the Weekly Recap and the Scoreboard",
           "Scout's “buy from a rebuilder” searches"],
     skip: ["Those filters stay empty and Root For Me can't weigh your leagues"],
-    action: () => `<a class="gs-btn" href="${HELPER}/rootforme">Open Root For Me</a>`,
+    action: () => `<a class="gs-btn" href="${PROFILE}#contending">Open Contending</a>`,
     check: async () => { const d = await getJson(`${HELPER}/api/rootforme/prefs`); return !!d && Object.keys(d.prefs || {}).length > 0; },
   },
   {
     key: "ranks", title: "Build your rankings", req: false,
     body: "In My Ranks, start from FantasyCalc's top 250 (already cut into tiers) or upload a CSV, then drag players into your own tiers.",
     get: ["Your rank beside every player in the League Analyzer and Trade Analyzer",
-          "The Waivers “vs My Ranks” grid, and Scout ranking by your board",
+          "Waivers' vs Rankings view, and Scout ranking by your board",
           "Share a board with friends"],
     skip: ["Everything values players by FantasyCalc and projections only"],
     action: () => `<a class="gs-btn" href="${MYRANKS}">Open My Ranks</a>`,
