@@ -748,7 +748,7 @@ async function ctEnsure() {
   const notes = [];
   try {
     const state  = await fetch(`${SH_API}/sleeper/state/nfl`).then(r => r.json()).catch(() => ({}));
-    const season = state.league_create_season || state.season || String(new Date().getFullYear());
+    const season = (['regular','post'].includes(state.season_type) ? state.season : state.league_create_season) || state.season || String(new Date().getFullYear());
     const prefsP = loadStoredLeaguePrefs(true);
     if (USER.sleeper_username) {
       try {
