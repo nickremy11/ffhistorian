@@ -90,6 +90,10 @@
 .pf-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .pf-btn.ghost { background: var(--card); color: var(--card-text); border-color: var(--edge); }
 .pf-btn.ghost:hover:not(:disabled) { background: var(--card-hover); color: var(--card-text); border-color: var(--edge); }
+.help-discord { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
+.help-discord strong { font-family: var(--font-head), serif; font-size: 1.02rem; color: var(--card-text); }
+.help-discord a.pf-btn, .help-discord a.pf-btn:hover { text-decoration: none; color: var(--ink-fg); }
+.help-discord a.pf-btn:hover { color: var(--on-accent); }
 .pf-btn.sm { padding: 6px 12px; font-size: 0.62rem; }
 .danger-btn { font-family: var(--font-display), serif; font-size: 0.66rem; letter-spacing: 0.16em; text-transform: uppercase; padding: 10px 18px; cursor: pointer; white-space: nowrap; }
 
@@ -200,6 +204,7 @@ footer { padding: 32px 0 20px; }
           <a class="pf-tab" href="#contending"  data-tab="contending">Contending<small>Which leagues you're chasing</small></a>
           <a class="pf-tab" href="#security"    data-tab="security">Sign-in &amp; Security<small>Password, Google</small></a>
           <a class="pf-tab" href="#help"        data-tab="help">Help &amp; Feedback<small>Questions, ideas, bugs</small></a>
+          <a class="pf-tab" href="https://discord.gg/wBwq2Rbs48" target="_blank" rel="noopener">Discord ↗<small>Ask, report bugs, vote on ideas</small></a>
           <a class="pf-tab danger" href="#delete" data-tab="delete">Delete Account<small>Remove everything</small></a>
         </nav>
       </aside>
@@ -929,7 +934,12 @@ async function sendSetPasswordLink() {
 let HELP_KIND = 'help';
 function drawHelp(mountId) {
   const signedIn = !!USER;
-  document.getElementById(mountId).innerHTML = `<div class="pf-card">
+  document.getElementById(mountId).innerHTML = `<div class="pf-card help-discord">
+    <div><strong>Join the FF Historian Discord</strong>
+      <p class="pf-note" style="margin:4px 0 0;">Ask questions, report bugs, vote on feature requests and see what's new.</p></div>
+    <a class="pf-btn" href="https://discord.gg/wBwq2Rbs48" target="_blank" rel="noopener">Join the Discord ↗</a>
+  </div>
+  <div class="pf-card">
     <div class="help-kinds" role="group" aria-label="What is this about">
       ${[['help', 'I need help'], ['feedback', 'Feedback / idea'], ['bug', 'Something is broken']].map(([k, l]) =>
         `<button class="ct-pill${HELP_KIND === k ? ' on' : ''}" onclick="HELP_KIND='${k}';this.parentNode.querySelectorAll('.ct-pill').forEach(b=>b.classList.toggle('on',b===this))">${l}</button>`).join('')}
@@ -943,7 +953,7 @@ function drawHelp(mountId) {
       ${signedIn ? `<span class="pf-note" style="margin:0;">Replies go to ${esc(USER.email)}</span>` : ''}
     </div>
     <div class="field-status" id="help-status"></div>
-    <p class="pf-note" style="margin:12px 0 0;">Prefer email? Write to <a href="mailto:support@ffhistorian.com">support@ffhistorian.com</a>. Or ask in the <a href="https://discord.gg/wBwq2Rbs48" target="_blank" rel="noopener">FF Historian Discord</a>: questions, bug reports and feature requests.</p>
+    <p class="pf-note" style="margin:12px 0 0;">Prefer email? Write to <a href="mailto:support@ffhistorian.com">support@ffhistorian.com</a>.</p>
   </div>`;
 }
 async function sendHelp() {

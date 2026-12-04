@@ -48,6 +48,8 @@
 .gs-btn:hover { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .gs-btn.ghost { background: var(--card); color: var(--card-text); border-color: var(--edge); }
 .gs-btn.ghost:hover { background: var(--card-hover); color: var(--card-text); }
+.gs-discord { margin: 8px 0 0 60px; }
+@media (max-width: 640px) { .gs-discord { margin-left: 0; } }
 .gs-hint { font-size: 0.85rem; font-style: italic; color: var(--card-muted); }
 @media (max-width: 640px) { .gs-cols { grid-template-columns: 1fr; } .gs-step { grid-template-columns: 1fr; } .gs-num { margin-bottom: 8px; } }
 </style>
@@ -75,6 +77,12 @@
     </div>
 
     <div id="steps"></div>
+
+    <div class="card gs-card gs-discord">
+      <div class="gs-head"><h2>Questions? Join the Discord</h2></div>
+      <p>Stuck on a step, found a bug or have an idea? Ask in the FF Historian Discord. Updates and new features get posted there first.</p>
+      <div class="gs-do"><a class="gs-btn" href="https://discord.gg/wBwq2Rbs48" target="_blank" rel="noopener">Join the Discord ↗</a></div>
+    </div>
   </main>
 
   <footer>
