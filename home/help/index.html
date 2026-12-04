@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Help &amp; Feedback — FF Historian</title>
+<link rel="icon" href="https://ffhistorian.com/favicon.svg" type="image/svg+xml" />
+<link rel="icon" href="https://ffhistorian.com/favicon-32.png" type="image/png" sizes="32x32" />
+<link rel="apple-touch-icon" href="https://ffhistorian.com/apple-touch-icon.png" />
+<link href="https://fonts.googleapis.com/css2?family=Graduate&family=Bitter:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="https://helper.ffhistorian.com/shared-styles.css?v=20261122" />
+<script>try{if(/(?:^|; )sh_theme=dark/.test(document.cookie)||localStorage.getItem("sh_theme")==="dark")document.documentElement.setAttribute("data-theme","dark")}catch(e){}</script>
+<style>
+/* ffhistorian.com/help — the Help & Feedback form (moved out of the profile so it
+   is one click from every site's menu) plus the Discord. The form posts to
+   helper's /api/feedback with the .ffhistorian.com session cookie; signed out it
+   asks for an email instead. Reads the CARD tokens directly, like the profile. */
+.banner-back { font-family: var(--font-display), serif; font-size: 0.6rem; letter-spacing: 0.22em; text-transform: uppercase;
+  color: var(--gold-light); text-decoration: none; opacity: 0.85; display: inline-block; margin-bottom: 6px; }
+.banner-back:hover { opacity: 1; }
+.main { max-width: 760px; margin: 0 auto; padding: 28px 24px 80px; }
+
+.hp-card { background: var(--card); color: var(--card-text); border: 2px solid var(--edge); border-radius: 10px; padding: 20px 22px; margin-bottom: 18px; }
+.hp-card h2 { font-family: var(--font-display), serif; font-size: 0.82rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--card-text); margin-bottom: 8px; font-weight: 400; }
+.hp-card p { font-family: var(--font-body), serif; font-size: 0.98rem; line-height: 1.55; color: var(--card-text2, var(--card-text)); }
+.hp-card a { color: var(--card-gold); }
+.hp-discord { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.hp-discord > div { flex: 1 1 320px; }
+
+.hp-btn {
+  display: inline-block; background: var(--ink-bg); border: 2px solid var(--ink-bg); color: var(--ink-fg); border-radius: 6px;
+  font-family: var(--font-display), serif; font-size: 0.66rem; letter-spacing: 0.16em; text-transform: uppercase;
+  padding: 10px 18px; cursor: pointer; white-space: nowrap; text-decoration: none;
+}
+.hp-card a.hp-btn { color: var(--ink-fg); }
+.hp-btn:hover:not(:disabled), .hp-card a.hp-btn:hover { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.hp-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.hp-kinds { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 14px; }
+.hp-pill { background: var(--card); border: 2px solid var(--edge); color: var(--card-text); border-radius: 999px; padding: 5px 12px;
+  font-family: var(--font-body), serif; font-size: 0.85rem; cursor: pointer; }
+.hp-pill.on { background: var(--sel-bg); border-color: var(--sel-bg); color: var(--sel-fg); }
+
+.field-label { font-family: var(--font-display), serif; font-size: 0.66rem; letter-spacing: 0.16em; text-transform: uppercase;
+  color: var(--card-gold); display: block; margin-bottom: 7px; }
+.field-row { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; align-items: center; }
+.field-input, .field-area {
+  flex: 1 1 220px; min-width: 0; background: var(--page); border: 1.5px solid var(--card-muted);
+  color: var(--card-text); font-family: var(--font-body), serif; font-size: 1rem;
+  padding: 9px 12px; border-radius: 6px; outline: none;
+}
+.field-area { width: 100%; min-height: 160px; resize: vertical; line-height: 1.5; }
+.field-input:focus, .field-area:focus { border-color: var(--card-gold); box-shadow: 0 0 0 2px rgba(var(--tint), 0.12); }
+.field-input::placeholder, .field-area::placeholder { color: var(--card-muted); opacity: 0.8; font-style: italic; }
+.field-status { font-family: var(--font-body), serif; font-size: 0.88rem; font-style: italic; color: var(--card-muted); min-height: 20px; margin-top: 6px; }
+.field-status.ok  { color: var(--c-green); }
+.field-status.err { color: var(--c-red); }
+.hp-note { font-family: var(--font-body), serif; font-size: 0.9rem; color: var(--card-muted); line-height: 1.6; }
+
+.hp-links { list-style: none; margin-top: 6px; }
+.hp-links li { font-family: var(--font-body), serif; font-size: 0.95rem; padding: 5px 0; color: var(--card-text); }
+.hp-links li a { font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="page-wrap">
+
+  <header class="banner">
+    <div class="banner-inner">
+      <div class="banner-text">
+        <a href="/" class="banner-back">← FF Historian</a>
+        <h1>Help &amp; <span>Feedback</span></h1>
+        <div class="banner-sub">Questions, ideas and bug reports</div>
+        <div class="banner-divider"></div>
+      </div>
+      <div id="auth-chip" style="flex-shrink:0;"></div>
+    </div>
+  </header>
+
+  <div class="main">
+
+    <div class="hp-card hp-discord">
+      <div>
+        <h2>Join the Discord</h2>
+        <p>The quickest place to ask a question, report a bug or vote on feature requests. Updates and new features get posted there first.</p>
+      </div>
+      <a class="hp-btn" href="https://discord.gg/wBwq2Rbs48" target="_blank" rel="noopener">Join the Discord ↗</a>
+    </div>
+
+    <div class="hp-card">
+      <h2>Send a message</h2>
+      <p>Rather not use Discord? Send it here. It goes straight to the person who builds this, and the reply comes to your email.</p>
+      <div id="help-form"></div>
+    </div>
+
+    <div class="hp-card">
+      <h2>Answers you might be after</h2>
+      <ul class="hp-links">
+        <li><a href="/getting-started/">Getting Started</a>: what to set up, and what each step unlocks</li>
+        <li><a href="https://helper.ffhistorian.com/?tab=guide">Field Guide</a>: every League Assist tool in one line each</li>
+        <li><a href="https://helper.ffhistorian.com/espn-setup">Connecting ESPN</a>: the cookies, step by step</li>
+        <li><a href="/profile/#connections">Your connections</a>: Sleeper, ESPN, MFL and Yahoo</li>
+      </ul>
+    </div>
+
+    <footer>
+      <a href="/">FF Historian</a> · <a href="https://helper.ffhistorian.com">League Assist</a> · <a href="https://myranks.ffhistorian.com">My Ranks</a> · <a href="/getting-started/">Getting Started</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a> · <a href="mailto:support@ffhistorian.com">support@ffhistorian.com</a>
+    </footer>
+  </div>
+</div>
+
+<script src="https://helper.ffhistorian.com/shared-core.js?v=20261130"></script>
+<script src="https://helper.ffhistorian.com/shared-auth.js?v=20261124"></script>
+<script>
+let USER = null;
+// ?kind=bug|feedback|help preselects the topic, so a "Report a bug" link can land on it.
+let HELP_KIND = ['help', 'feedback', 'bug'].includes(new URLSearchParams(location.search).get('kind'))
+  ? new URLSearchParams(location.search).get('kind') : 'help';
+
+function setStatus(msg, isOk) {
+  const el = document.getElementById('help-status');
+  el.textContent = msg;
+  el.className = 'field-status ' + (isOk ? 'ok' : 'err');
+}
+
+function drawHelp() {
+  const signedIn = !!USER;
+  const draft = document.getElementById('help-msg')?.value || '';
+  document.getElementById('help-form').innerHTML = `
+    <div class="hp-kinds" role="group" aria-label="What is this about">
+      ${[['help', 'I need help'], ['feedback', 'Feedback / idea'], ['bug', 'Something is broken']].map(([k, l]) =>
+        `<button type="button" class="hp-pill${HELP_KIND === k ? ' on' : ''}" aria-pressed="${HELP_KIND === k}" onclick="setKind('${k}')">${l}</button>`).join('')}
+    </div>
+    ${signedIn ? '' : `<label class="field-label" for="help-email">Your email</label>
+      <div class="field-row"><input type="email" id="help-email" class="field-input" placeholder="so we can reply" /></div>`}
+    <label class="field-label" for="help-msg">Message</label>
+    <textarea id="help-msg" class="field-area" maxlength="5000" placeholder="What happened, or what would you like? Which page and league helps a lot."></textarea>
+    <div class="field-row" style="margin-top:12px;">
+      <button type="button" class="hp-btn" id="help-send" onclick="sendHelp()">Send</button>
+      ${signedIn ? `<span class="hp-note">Replies go to ${esc(USER.email)}</span>` : ''}
+    </div>
+    <div class="field-status" id="help-status"></div>`;
+  document.getElementById('help-msg').value = draft;
+}
+function setKind(k) {
+  HELP_KIND = k;
+  document.querySelectorAll('.hp-pill').forEach(b => {
+    const on = b.getAttribute('onclick') === `setKind('${k}')`;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+}
+
+async function sendHelp() {
+  const btn = document.getElementById('help-send');
+  const message = document.getElementById('help-msg').value.trim();
+  const email = document.getElementById('help-email')?.value.trim();
+  btn.disabled = true;
+  setStatus('Sending…', true);
+  try {
+    const r = await fetch(SH_API + '/feedback', {
+      method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: HELP_KIND, message, email, page: document.referrer || location.href }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Could not send');
+    document.getElementById('help-msg').value = '';
+    setStatus('Sent — thanks! You\'ll hear back by email.', true);
+  } catch (e) { setStatus(e.message, false); }
+  finally { btn.disabled = false; }
+}
+
+(async function init() {
+  drawHelp();
+  USER = await SharedAuth.init({
+    chipContainerId: 'auth-chip',
+    onLogin:  u => { USER = u; drawHelp(); },
+    onLogout: () => { USER = null; drawHelp(); },
+  });
+  if (USER) drawHelp();
+})();
+</script>
+</body>
+</html>
