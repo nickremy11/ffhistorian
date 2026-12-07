@@ -26,7 +26,7 @@ const LEAGUE_SLUG = GENERIC_ID != null ? `l/${GENERIC_ID}` : (PATH_SEGS[0] || ""
 
 // Filled in by applyLeague() before anything renders.
 let LEAGUE = null, LEAGUE_CONFIG = { name: "", seasons: {}, draftIds: {}, hasDivisions: false };
-let IS_DYNASTY = true, IS_ESPN = false, OWNER_LABEL = "team";
+let IS_DYNASTY = true, IS_ESPN = false, OWNER_LABEL = "user";
 
 function applyLeague(L) {
   LEAGUE = L;
@@ -40,9 +40,9 @@ function applyLeague(L) {
   };
   IS_DYNASTY = L.format !== "redraft";
   IS_ESPN    = L.platform === "espn";
-  // What names an owner: dynasty leagues keep a team name for years; redraft team
-  // names churn every season, so those key off the stable username.
-  OWNER_LABEL = L.ownerName || (IS_DYNASTY ? "team" : "user");
+  // What names an owner: the username, in every format (site-wide rule, Dec 2026 —
+  // username first, team name second). A curated league can still opt into "team".
+  OWNER_LABEL = L.ownerName || "user";
   OWNERSHIP_MERGES  = L.ownershipMerges || [];
   TEAM_NAME_ALIASES = L.teamNameAliases || {};
 }
@@ -730,7 +730,7 @@ async function fetchAllSeasons() {
         i => apiFetch(`/${lid}/matchups/${i + 1}`).catch(() => []));
 
       users.forEach(u => {
-        // OWNER_LABEL: "team" (dynasty — a team name sticks for years) or "user"
+        // OWNER_LABEL: "user" (the default everywhere) or "team" (a curated opt-in)
         // (redraft — team names churn every season; ESPN's display_name is the
         // owner's first + last name, from the worker).
         const rawName = OWNER_LABEL === "team"
