@@ -30,8 +30,7 @@ test("worked 4-team example", { skip: !have && "sleeper-helper not beside this r
   const lines = rid => Object.fromEntries(X.rcScenLines(sc, rid, name, 2).map(g => [g.goal, g]));
   const a = lines(1);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(a.seed1.lines)), ["a win",
-    "C beats D, unless B outscores A by 10.0+ or C outscores A by 50.0+",
-    "D beats C, unless B outscores A by 10.0+"]);
+    "any result, unless B outscores A by 10.0+ or C outscores A by 50.0+"]);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(a.playoff.lines.slice(0, 2))), ["a win", "D beats C"]);
   // B: a loss and a C win leave B 2-2 behind A and C — only a win or a C loss gets B in.
   assert.ok(lines(2).playoff.lines.includes("a win + D beats C"));

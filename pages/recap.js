@@ -268,10 +268,10 @@ function rcClinchStatus(teams, gamesLeft, playoffTeams, byeSlots, divisions = nu
 // of these teams". The answer is the minimal combinations of results (≤ 3) that
 // guarantee a yes, then those that guarantee it given a PF condition.
 const RC_SCEN_MAX = 3;          // results per combination
-const RC_SCEN_SHOW = 6;         // combinations listed per goal
+const RC_SCEN_SHOW = 4;         // combinations listed per goal
 const RC_SCEN_BEAM = 120;       // partial combinations carried to the next length
 const RC_SCEN_REACH = 200;
-const RC_SCEN_LOOSE = 5;        // most PF rivals in a merged fallback condition      // a PF gap this big can't be closed in one week
+const RC_SCEN_PF_MAX = 4;       // most PF conditions on one line      // a PF gap this big can't be closed in one week
 
 function rcScenarios(inp) {
   const { teams, pairs, median, playoffTeams, byeSlots } = inp;
@@ -388,7 +388,7 @@ function rcScenarios(inp) {
   goals.push({ key: "playoff", k: playoffTeams });
 
   // Per team, per goal: yes (guaranteed), possible (best PF case), pf conditions.
-  const st = ids.map(() => Object.fromEntries(goals.map(g => [g.key, { yes: bs(), possible: bs(), pf: new Map(), need: new Map() }])));
+  const st = ids.map(() => Object.fromEntries(goals.map(g => [g.key, { yes: bs(), possible: bs(), pf: new Map() }])));
   const wins = {}, pts = {};
   const H = inp.h2h || {};
   const beat = new Array(n).fill(-1);
@@ -483,7 +483,6 @@ function rcScenarios(inp) {
         }
         if (m < 0) continue;                      // no PF finish among R guarantees it
         if (m >= R.length) { set(s.yes, o); continue; }
-        s.need.set(o, R.map(y => ids[y]));
         const key = `${R.map(y => ids[y]).sort((a, b) => String(a).localeCompare(String(b))).join(",")}|${m}`;
         if (!s.pf.has(key)) s.pf.set(key, { R: R.map(y => ids[y]), m, mask: bs() });
         set(s.pf.get(key).mask, o);
@@ -557,57 +556,105 @@ function rcScenarios(inp) {
     return { found, complete, keys };
   }
 
+  // PF lines. Each outcome that comes down to PF needs X ahead of all but m of a
+  // set R of rivals — and that set changes with every other game, which is how
+  // "a win" used to split into five lines of "at least 1 of these". Instead, for
+  // each combination of results, find the SMALLEST set S of rivals such that
+  // "X finishes ahead of everyone in S" settles every outcome under it
+  // (|R \ S| <= m each time). One plain condition per line, always enough on
+  // its own; occasionally stricter than the bare minimum in a corner case.
+  function pfLines(s, yesFound) {
+    const pfs = [...s.pf.values()];
+    const lines = [];
+    if (!pfs.length) return lines;
+    const pfAny = bs(), T = bs();
+    for (const c of pfs) for (let i = 0; i < words; i++) pfAny[i] |= c.mask[i];
+    for (let i = 0; i < words; i++) T[i] = s.yes[i] | pfAny[i];
+    const maskOf = l => { const m = full.slice(); for (const j of l) for (let i = 0; i < words; i++) m[i] &= lits[j].m[i]; return m; };
+    const yesMasks = yesFound.map(maskOf);
+    // Not pruned with relevantVars(T): a result can leave T unchanged and still
+    // make the PF condition cheaper ("D beats C" drops C from the tie).
+    const usable = lits.map((_, j) => j).filter(j => hits(lits[j].m, pfAny));
+    const minS = m => {
+      const cs = pfs.filter(c => hits(c.mask, m));
+      const cand = [...new Set(cs.flatMap(c => c.R))].sort((a, b) => Math.abs(pfOf0[a] - pfOf0[ids[x0]]) - Math.abs(pfOf0[b] - pfOf0[ids[x0]]));
+      const ok = S => cs.every(c => c.R.filter(y => !S.includes(y)).length <= c.m);
+      for (let k = 0; k <= Math.min(RC_SCEN_PF_MAX, cand.length); k++) {
+        let hit = null;
+        const pick = (from, cur) => {
+          if (hit) return;
+          if (cur.length === k) { if (ok(cur)) hit = cur.slice(); return; }
+          for (let i = from; i <= cand.length - (k - cur.length); i++) pick(i + 1, cur.concat(cand[i]));
+        };
+        pick(0, []);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    const covered = bs();
+    yesMasks.forEach(m => { for (let i = 0; i < words; i++) covered[i] |= m[i]; });
+    let frontier = [{ l: [], m: full }];
+    for (let size = 0; frontier.length; size++) {
+      for (const f of frontier) {
+        if (!inside(f.m, T) || !hits(f.m, pfAny)) continue;
+        if (yesMasks.some(Y => inside(f.m, Y))) continue;
+        const S = minS(f.m);
+        if (!S || !S.length) continue;
+        if (lines.some(o => inside(f.m, o.m) && o.pf.R.every(y => S.includes(y)))) continue;
+        lines.push({ lits: f.l, m: f.m, pf: { R: S, m: 0 } });
+        for (let i = 0; i < words; i++) covered[i] |= f.m[i];
+      }
+      if (size === RC_SCEN_MAX) break;
+      const next = [];
+      for (const f of frontier) {
+        const last = f.l.length ? f.l[f.l.length - 1] : -1;
+        for (const j of usable) {
+          if (j <= last || f.l.some(i => lits[i].v === lits[j].v)) continue;
+          const m = bs();
+          for (let i = 0; i < words; i++) m[i] = f.m[i] & lits[j].m[i];
+          if (!hits(m, pfAny)) continue;
+          next.push({ l: f.l.concat(j), m });
+        }
+      }
+      if (next.length > RC_SCEN_BEAM) {
+        for (const f of next) f.q = pop(andInto(f.m, T)) / pop(f.m);
+        next.sort((a, b) => b.q - a.q).length = RC_SCEN_BEAM;
+      }
+      frontier = next;
+    }
+    // Keep the simplest: fewest results, then fewest PF conditions.
+    lines.sort((a, b) => a.lits.length + a.pf.R.length - b.lits.length - b.pf.R.length || a.lits.length - b.lits.length);
+    // "…+ Mattrk23 beats Tlermageeler" only to drop one of an existing line's PF
+    // conditions is a variant of that line, not a new way in: hide it.
+    const plain = lines.filter((B, bi) => !lines.some((A, ai) => ai !== bi && A.lits.length < B.lits.length
+      && A.lits.every(j => B.lits.includes(j)) && B.pf.R.every(y => A.pf.R.includes(y))));
+    const shown = plain.slice(0, Math.max(2, RC_SCEN_SHOW - yesFound.length));
+    let more = plain.length > shown.length;
+    for (let i = 0; i < words && !more; i++) if (T[i] & ~covered[i]) more = true;
+    shown.more = more;
+    return shown;
+  }
+
   const out = {};
+  const pfOf0 = Object.fromEntries(teams.map(t => [t.rid, t.pf || 0]));
+  let x0 = 0;
   teams.forEach((t, x) => {
+    x0 = x;
     const res = {};
     for (const g of goals) {
       const s = st[x][g.key];
       if (isAll(s.yes)) { res[g.key] = { clinched: true }; continue; }
       if (!any(s.possible)) { res[g.key] = { out: true }; continue; }
       const yes = covers(s.yes);
-      const cond = [];
-      // Biggest PF conditions first; each is "these results AND this PF finish".
-      const pfs = [...s.pf.values()].sort((a, b) => {
-        const c = m => m.mask.reduce((s2, v) => s2 + (v ? 1 : 0), 0);
-        return c(b) - c(a);
-      }).slice(0, 4);
-      for (const c of pfs) {
-        const T = bs();
-        for (let i = 0; i < words; i++) T[i] = s.yes[i] | c.mask[i];
-        const r = covers(T, c.mask, yes.keys);
-        for (const l of r.found) cond.push({ lits: l, pf: c });
-      }
-      // Nothing short enough: the PF ties above split into a different set of
-      // rivals for every way the other games go, so no one condition covers them.
-      // Fall back to one that does — finish ahead on PF of EVERY rival who can tie
-      // under these results. Stricter than needed in some outcomes, but always
-      // enough, and it reads as one line ("a win + X loses, if you outscore X…").
-      let looseMore = false;
-      if (!yes.found.length && !cond.length && s.need.size) {
-        const pfAny = bs();
-        for (const c of s.pf.values()) for (let i = 0; i < words; i++) pfAny[i] |= c.mask[i];
-        const T = bs();
-        for (let i = 0; i < words; i++) T[i] = s.yes[i] | pfAny[i];
-        const r = covers(T, pfAny, yes.keys);
-        const loose = r.found.map(l => {
-          const m = full.slice();
-          for (const j of l) for (let i = 0; i < words; i++) m[i] &= lits[j].m[i];
-          const R = new Set();
-          for (const [o, need] of s.need) if (m[o >> 5] & (1 << (o & 31)) && pfAny[o >> 5] & (1 << (o & 31))) need.forEach(y => R.add(y));
-          return { lits: l, pf: { R: [...R], m: 0 } };
-        }).filter(c => c.pf.R.length && c.pf.R.length <= RC_SCEN_LOOSE)
-          .sort((a, b) => a.lits.length - b.lits.length || a.pf.R.length - b.pf.R.length);
-        cond.push(...loose.slice(0, 2));
-        if (loose.length > 2) looseMore = true;
-      }
+      const cond = pfLines(s, yes.found);
       // Shortest first; among equals, the ones about this team's own game first.
       const own = l => l.filter(i => { const L = lits[i]; return L.w === t.rid || L.l === t.rid || L.t === t.rid; }).length;
       const rank = (a, b) => a.length - b.length || own(b) - own(a);
       const orderLits = l => l.slice().sort((a, b) => own([b]) - own([a]));
       res[g.key] = {
         yes: yes.found.sort(rank).map(l => ({ lits: orderLits(l) })),
-        pf: cond.sort((a, b) => rank(a.lits, b.lits)).map(c => ({ ...c, lits: orderLits(c.lits) })),
-        more: looseMore || !yes.complete || cond.length > RC_SCEN_SHOW || (!yes.found.length && !cond.length),
+        pf: cond.map(c => ({ ...c, lits: orderLits(c.lits) })),
+        more: cond.more || !yes.complete || (!yes.found.length && !cond.length),
       };
     }
     out[t.rid] = res;
