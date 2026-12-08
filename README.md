@@ -320,7 +320,8 @@ tab, the `#recapContent` panel and an `rcOpen(...)` call in `switchTab`.
   from helper.ffhistorian.com on first open — bump `RC_ENGINE_V` with helper's `?v=` stamp).
   Simulated from banked weeks with Sleeper weekly projections (`/api/projections/:season/:week`).
 - **Playoff rules** are pills above the Playoff Picture, saved per league page
-  (`localStorage.rc_rules_{pathname}`): Tiebreaker (Points For / H2H then PF), Playoff spots (top N
+  (`localStorage.rc_rules_{pathname}`; until a visitor picks, a league's `recapRules` in `leagues.js` —
+  NCFL is `{tiebreak: "h2h"}`): Tiebreaker (Points For / H2H then PF), Playoff spots (top N
   records / division winners + records / top N−1 + most PF), and under divisions whether winners take
   the top seeds or just get in. Default PF + top N for every league, ESPN included — the table is
   ordered by these, not ESPN's `playoffSeed`. Seeding is helper's `playoffSeeds()` (league-engine.js),
@@ -328,6 +329,18 @@ tab, the `#recapContent` panel and an `rcOpen(...)` call in `switchTab`.
 - **Clinched / eliminated** are mathematical and conservative (a possible tie on record counts as
   passable). Divisions count only when the Division Winners rule is picked. Under Top N−1 + Most PF
   nobody is eliminated before the season ends (the PF spot can't be ruled out on record).
+- **Final-week scenarios** (`rcScenarios`, section "🧮 Week N: What It Takes"): only when exactly one
+  regular-season week is left (week 14 in most leagues). Every result of that week's real matchups is
+  played out — plus, in a median league, every way the top half can fall (a winner always outscores the
+  team it beat) — and seeded with helper's `playoffSeeds` under the page's rules. Per team: what clinches
+  the 1 seed, a bye and a playoff spot, as the shortest combinations of results (≤ 3) that guarantee it,
+  then the ones that need a PF finish ("unless B outscores A by 10.0+"). Median leagues are phrased by
+  each team's week as a whole ("goes 2-0", "wins at least one"). Ties aren't played out. Assumes a team's
+  seed depends on how it compares with each rival on PF, not on how two rivals compare (exact for "top N";
+  close for division / PF-spot rules). These answers also set the Clinched tags and Eliminated group in
+  that week, since they see PF where the record-only test can't. Cost: instant for 12-team H2H leagues,
+  ~0.5 s for 12-team median, 1–3 s for 14-team median. Tests: `node --test tests/*.test.js` (needs the
+  sleeper-helper repo beside this one).
 - **Draft order**: playoff teams pick last in reverse of finish (seed until the bracket decides
   it); everyone else by Max PF, lowest first. Traded picks from `/api/league/:id/traded_picks`.
 - **ESPN** (Elite FFL) reads `/api/espn/eliteffl/recap/:season` (settings + rosters + schedule;

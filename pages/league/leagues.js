@@ -152,6 +152,8 @@ const LEAGUES = [
   h1: ["No Cap Football", "League"],
   logo: "/assets/ncfl_logo.png", emoji: "🏆",
   platform: "sleeper", format: "dynasty",
+  // Recap tab's playoff rules until a visitor picks their own (NCFL breaks ties head-to-head).
+  recapRules: { tiebreak: "h2h" },
   seasons: {
     2022: "834179031011287040",
     2023: "917118347102236672",

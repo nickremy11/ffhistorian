@@ -4,6 +4,7 @@
 //   • Playoff picture  — teams currently holding a playoff seed
 //   • In the hunt      — outside the seeds, not mathematically eliminated
 //   • Eliminated       — can't reach a playoff seed even winning out
+//   • Final week only: what each team needs to clinch the 1 seed, a bye, a spot
 //   • Projected draft order (dynasty only)
 //
 // Playoff % is sleeper-helper's simulation, not a copy of it: the engine files
@@ -36,15 +37,17 @@ const RC = { opts: null, model: null, loading: false, round: 1, error: null, las
 // and the simulation's can't disagree.
 const RC_RULES_DEFAULT = { tiebreak: "pf", format: "top", divSeed: "top" };
 function rcRulesKey() { return `rc_rules_${typeof location !== "undefined" ? location.pathname : ""}`; }
-function rcLoadRules() {
-  try {
-    const r = JSON.parse(localStorage.getItem(rcRulesKey()) || "null") || {};
-    return {
-      tiebreak: ["pf", "h2h"].includes(r.tiebreak) ? r.tiebreak : "pf",
-      format: ["top", "div", "pf"].includes(r.format) ? r.format : "top",
-      divSeed: ["top", "record"].includes(r.divSeed) ? r.divSeed : "top",
-    };
-  } catch { return { ...RC_RULES_DEFAULT }; }
+// A league's own defaults (opts.rules, from leagues.js `recapRules`) apply until
+// the visitor picks something on the page; a saved pick wins.
+function rcLoadRules(defaults) {
+  const d = { ...RC_RULES_DEFAULT, ...(defaults || {}) };
+  let r = {};
+  try { r = JSON.parse(localStorage.getItem(rcRulesKey()) || "null") || {}; } catch {}
+  return {
+    tiebreak: ["pf", "h2h"].includes(r.tiebreak) ? r.tiebreak : d.tiebreak,
+    format: ["top", "div", "pf"].includes(r.format) ? r.format : d.format,
+    divSeed: ["top", "record"].includes(r.divSeed) ? r.divSeed : d.divSeed,
+  };
 }
 
 // ── Small helpers ───────────────────────────────────────────────────────────
@@ -240,6 +243,403 @@ function rcClinchStatus(teams, gamesLeft, playoffTeams, byeSlots, divisions = nu
   return res;
 }
 
+// ── Final-week scenarios (pure apart from playoffSeeds) ─────────────────────
+//
+// With ONE regular-season week left, what each team needs that week to lock up
+// the 1 seed, a bye and a playoff spot under the page's rules.
+//
+// Every win/loss of the week's real matchups is enumerated, and in a median
+// league every way the top half can fall (a winner always outscores the team it
+// beat, so a loser in the top half means the winner is too). Ties aren't played out.
+// Records are then fixed; what's left is points for, which only matters through
+// who finishes AHEAD of whom. For a team X and each rival Y that comparison is
+//   certain — Y was forced below X this week (X beat Y, or X topped the median
+//              and Y didn't) and already trails on PF, or the mirror image
+//   depends — on the margin: X ahead iff X outscores Y by more than pfY − pfX.
+// A gap of RC_SCEN_REACH (200) or more is treated as settled — nobody makes that
+// up in one week — which keeps the lines to the margins that can really happen.
+// Seeds are read off helper's playoffSeeds() with a synthetic PF that encodes the
+// chosen comparisons, so every rule (H2H tiebreak, divisions, the PF spot) is
+// the same code the odds use. Assumed: X's seed depends on how X compares with
+// each rival, not on how two rivals compare with each other (always true for
+// "top N" with a PF tiebreak; close enough for the others).
+//
+// Per team and goal, each outcome is yes / no / "yes if X finishes ahead on PF
+// of these teams". The answer is the minimal combinations of results (≤ 3) that
+// guarantee a yes, then those that guarantee it given a PF condition.
+const RC_SCEN_MAX = 3;          // results per combination
+const RC_SCEN_SHOW = 6;         // combinations listed per goal
+const RC_SCEN_BEAM = 120;       // partial combinations carried to the next length
+const RC_SCEN_REACH = 200;      // a PF gap this big can't be closed in one week
+
+function rcScenarios(inp) {
+  const { teams, pairs, median, playoffTeams, byeSlots } = inp;
+  const rules = inp.rules || RC_RULES_DEFAULT;
+  const div = rules.format === "div" ? inp.divisions || null : null;
+  const pfSpot = rules.format === "pf";
+  const n = teams.length;
+  if (!n || !pairs?.length || typeof playoffSeeds !== "function") return null;
+  const ids = teams.map(t => t.rid);
+  const idx = new Map(ids.map((r, i) => [r, i]));
+  const base = teams.map(t => t.w + (t.t || 0) / 2);
+  const pf = teams.map(t => t.pf || 0);
+  const P = pairs.filter(([a, b]) => idx.has(a) && idx.has(b) && a !== b).map(([a, b]) => [idx.get(a), idx.get(b)]);
+  if (!P.length) return null;
+  const opp = new Array(n).fill(-1);
+  P.forEach(([a, b]) => { opp[a] = b; opp[b] = a; });
+  const loners = ids.map((_, i) => i).filter(i => opp[i] < 0);
+
+  // ── Outcomes: win[o][pair] = 0 (first team won) / 1; above[o][team] = top half.
+  const outW = [], outA = [];
+  const half = Math.floor(n / 2);
+  for (let mask = 0; mask < (1 << P.length); mask++) {
+    const w = P.map((_, i) => (mask >> i) & 1);
+    if (!median) { outW.push(w); outA.push(null); continue; }
+    const ab = new Array(n).fill(0);
+    const rec = (i, count) => {
+      if (i === P.length) {
+        // Teams with no game this week fill whatever's left of the top half.
+        const need = half - count;
+        if (need < 0 || need > loners.length) return;
+        const pick = (j, left) => {
+          if (left > loners.length - j) return;
+          if (j === loners.length) { if (!left) { outW.push(w); outA.push(ab.slice()); } return; }
+          if (left) { ab[loners[j]] = 1; pick(j + 1, left - 1); }
+          ab[loners[j]] = 0; pick(j + 1, left);
+        };
+        pick(0, need);
+        return;
+      }
+      const winner = P[i][w[i]], loser = P[i][1 - w[i]];
+      for (const [aw, al] of [[1, 1], [1, 0], [0, 0]]) {
+        ab[winner] = aw; ab[loser] = al;
+        rec(i + 1, count + aw + al);
+      }
+      ab[winner] = 0; ab[loser] = 0;
+    };
+    rec(0, 0);
+  }
+  const N = outW.length, words = (N + 31) >>> 5;
+
+  // Neighbouring outcomes, to find which results can change an answer: flipping a
+  // game (the two teams swap median results too, which keeps it valid), and in a
+  // median league two teams trading places across the median line.
+  const code = o => {
+    let c = 0;
+    for (let i = 0; i < P.length; i++) c += outW[o][i] * 2 ** i;
+    if (median) for (let t = 0; t < n; t++) c += outA[o][t] * 2 ** (P.length + t);
+    return c;
+  };
+  const byCode = new Map();
+  for (let o = 0; o < N; o++) byCode.set(code(o), o);
+  const edges = [];          // [o, o2, variable, variable2 (or -1)]
+  for (let o = 0; o < N; o++) {
+    const c = code(o);
+    for (let i = 0; i < P.length; i++) {
+      let c2 = c + (outW[o][i] ? -1 : 1) * 2 ** i;
+      if (median) {
+        const [a, b] = P[i];
+        if (outA[o][a] !== outA[o][b]) {
+          c2 += (outA[o][b] - outA[o][a]) * 2 ** (P.length + a) + (outA[o][a] - outA[o][b]) * 2 ** (P.length + b);
+        }
+      }
+      const o2 = byCode.get(c2);
+      if (o2 > o) edges.push(o, o2, i, -1);
+    }
+    if (median) for (let t = 0; t < n; t++) {
+      if (!outA[o][t]) continue;
+      for (let u = 0; u < n; u++) {
+        if (outA[o][u]) continue;
+        const o2 = byCode.get(c - 2 ** (P.length + t) + 2 ** (P.length + u));
+        if (o2 != null) edges.push(o, o2, P.length + t, P.length + u);
+      }
+    }
+  }
+  const relevantVars = T => {
+    const on = o => (T[o >>> 5] >>> (o & 31)) & 1;
+    const out = new Set();
+    for (let e = 0; e < edges.length; e += 4) {
+      if (on(edges[e]) !== on(edges[e + 1])) { out.add(edges[e + 2]); if (edges[e + 3] >= 0) out.add(edges[e + 3]); }
+    }
+    return out;
+  };
+  const bs = () => new Uint32Array(words);
+  const set = (b, o) => { b[o >>> 5] |= 1 << (o & 31); };
+
+  // Literals: for pair i, 2i = first team wins, 2i+1 = second; then per team
+  // (median only) 2P + 2t = beats the median, +1 = loses to it.
+  const lits = [];
+  P.forEach(([a, b], i) => {
+    for (const [w, l] of [[a, b], [b, a]]) lits.push({ v: i, vars: [i], kind: "h2h", w: ids[w], l: ids[l], m: bs() });
+  });
+  if (median) for (let t = 0; t < n; t++) {
+    for (const up of [true, false]) lits.push({ v: P.length + t, vars: [P.length + t], kind: "med", t: ids[t], up, m: bs() });
+  }
+  for (let o = 0; o < N; o++) {
+    for (let i = 0; i < P.length; i++) set(lits[2 * i + outW[o][i]].m, o);
+    if (median) for (let t = 0; t < n; t++) {
+      set(lits[2 * P.length + 2 * t + (outA[o][t] ? 0 : 1)].m, o);
+    }
+  }
+
+  const goals = [{ key: "seed1", k: 1 }];
+  if (byeSlots > 1) goals.push({ key: "bye", k: byeSlots });
+  goals.push({ key: "playoff", k: playoffTeams });
+
+  // Per team, per goal: yes (guaranteed), possible (best PF case), pf conditions.
+  const st = ids.map(() => Object.fromEntries(goals.map(g => [g.key, { yes: bs(), possible: bs(), pf: new Map() }])));
+  const wins = {}, pts = {};
+  const H = inp.h2h || {};
+  const beat = new Array(n).fill(-1);
+  const h2hFn = (a, b) => (H[a]?.[b] || 0) + (beat[idx.get(a)] === idx.get(b) ? 1 : 0);
+  const useH2h = rules.tiebreak === "h2h";
+  const W = new Array(n).fill(0), hw = new Array(n).fill(0), PT = new Array(n).fill(0);
+  const seedSlow = (x, ahead) => {
+    for (let y = 0; y < n; y++) pts[ids[y]] = PT[y];
+    const { seeds } = playoffSeeds(ids, wins, pts, playoffTeams, rules, h2hFn, div);
+    const p = seeds.indexOf(ids[x]);
+    return p < 0 ? Infinity : p;
+  };
+  // Same order as helper's recordOrder()/playoffSeeds() without divisions, on
+  // plain arrays (this runs hundreds of thousands of times in a median league).
+  const before = (b, a) => W[b] !== W[a] ? W[b] > W[a]
+    : useH2h && hw[b] !== hw[a] ? hw[b] > hw[a] : PT[b] > PT[a];
+  const recRank = a => { let r = 0; for (let b = 0; b < n; b++) if (b !== a && before(b, a)) r++; return r; };
+  const nSeeds = Math.min(playoffTeams, n);
+  const seedFast = x => {
+    const r = recRank(x);
+    if (!pfSpot || nSeeds <= 1) return r < nSeeds ? r : Infinity;
+    if (r < nSeeds - 1) return r;
+    for (let y = 0; y < n; y++) if (y !== x && PT[y] > 0 && recRank(y) >= nSeeds - 1) return Infinity;
+    return nSeeds - 1;
+  };
+  const seedOf = (x, ahead) => {
+    for (let y = 0; y < n; y++) PT[y] = y === x ? 0 : (ahead[y] ? 1000 : -1000) + pf[y] * 1e-4;
+    if (div || inp.slow) return seedSlow(x, ahead);
+    const f = seedFast(x);
+    if (inp.check && f !== seedSlow(x, ahead)) throw new Error("fast seed mismatch");
+    return f;
+  };
+
+  for (let o = 0; o < N; o++) {
+    const w = outW[o], ab = outA[o];
+    beat.fill(-1);
+    const won = new Array(n).fill(0);
+    P.forEach(([a, b], i) => { const W = w[i] ? b : a, L = w[i] ? a : b; won[W] = 1; beat[W] = L; });
+    for (let t = 0; t < n; t++) wins[ids[t]] = W[t] = base[t] + won[t] + (ab ? ab[t] : 0);
+    if (useH2h) for (let a = 0; a < n; a++) {
+      hw[a] = 0;
+      for (let b = 0; b < n; b++) if (b !== a && W[b] === W[a]) hw[a] += h2hFn(ids[a], ids[b]);
+    }
+    // Under the PF spot: the record of the (N-1)th best team; anyone at or below
+    // it can land in the pool that the last spot is decided on PF from.
+    const poolCut = pfSpot ? ids.map(r => wins[r]).sort((a, b) => b - a)[Math.max(0, playoffTeams - 2)] : 0;
+
+    for (let x = 0; x < n; x++) {
+      // rel[y]: 1 = Y certainly behind X on PF, -1 = certainly ahead, 0 = depends.
+      const rel = new Array(n).fill(0), D = [];
+      for (let y = 0; y < n; y++) {
+        if (y === x) continue;
+        const below = (opp[x] === y && won[x]) || (ab && ab[x] && !ab[y]);
+        const over  = (opp[x] === y && won[y]) || (ab && !ab[x] && ab[y]);
+        if (pf[x] - pf[y] >= RC_SCEN_REACH) rel[y] = 1;          // too far to bridge
+        else if (pf[y] - pf[x] >= RC_SCEN_REACH) rel[y] = -1;
+        else if (below && pf[x] >= pf[y]) rel[y] = 1;
+        else if (over && pf[y] >= pf[x]) rel[y] = -1;
+        else D.push(y);
+      }
+      const best = rel.map(r => r === -1), worst = rel.map((r, y) => y !== x && r !== 1);
+      const sBest = seedOf(x, best), sWorst = seedOf(x, worst);
+      for (const g of goals) {
+        const s = st[x][g.key];
+        const gb = sBest < g.k, gw = sWorst < g.k;
+        if (gb) set(s.possible, o);
+        if (gw) { set(s.yes, o); continue; }
+        if (!gb) continue;
+        // Depends on PF. Only rivals who can meet X on PF matter: equal records
+        // (the tiebreak), plus, under the PF spot, anyone who can end up in the
+        // pool outside the top N-1 records.
+        let R = D.filter(y => wins[ids[y]] === wins[ids[x]] || (pfSpot && wins[ids[y]] <= poolCut));
+        R = R.sort((a, b) => Math.abs(pf[a] - pf[x]) - Math.abs(pf[b] - pf[x])).slice(0, 8);
+        const inR = new Set(R);
+        const restAhead = rel.map((r, y) => y !== x && (r === -1 || (r === 0 && !inR.has(y))));
+        // Threshold m: every way up to m of R pass X still works. Passing never
+        // helps X, so checking each subset of exactly size k is enough.
+        let m = -1;
+        const combos = (k, from, cur, fn) => {
+          if (cur.length === k) return fn(cur);
+          for (let i = from; i <= R.length - (k - cur.length); i++) if (!combos(k, i + 1, cur.concat(R[i]), fn)) return false;
+          return true;
+        };
+        for (let k = 0; k <= R.length; k++) {
+          const ok = combos(k, 0, [], sub => {
+            const ahead = restAhead.slice();
+            for (const y of sub) ahead[y] = true;
+            return seedOf(x, ahead) < g.k;
+          });
+          if (!ok) break;
+          m = k;
+        }
+        if (m < 0) continue;                      // no PF finish among R guarantees it
+        if (m >= R.length) { set(s.yes, o); continue; }
+        const key = `${R.map(y => ids[y]).sort((a, b) => String(a).localeCompare(String(b))).join(",")}|${m}`;
+        if (!s.pf.has(key)) s.pf.set(key, { R: R.map(y => ids[y]), m, mask: bs() });
+        set(s.pf.get(key).mask, o);
+      }
+    }
+  }
+
+  // ── Minimal combinations of results that put every outcome inside T.
+  const any = b => { for (let i = 0; i < words; i++) if (b[i]) return true; return false; };
+  const full = bs();
+  for (let o = 0; o < N; o++) set(full, o);
+  const isAll = b => { for (let i = 0; i < words; i++) if (b[i] !== full[i]) return false; return true; };
+  const scratch = bs(), scratch2 = bs();
+  const andInto = (a, b) => { for (let i = 0; i < words; i++) scratch2[i] = a[i] & b[i]; return scratch2; };
+  const pop = b => { let c = 0; for (let i = 0; i < words; i++) { let v = b[i]; v -= (v >>> 1) & 0x55555555; v = (v & 0x33333333) + ((v >>> 2) & 0x33333333); c += (((v + (v >>> 4)) & 0x0F0F0F0F) * 0x01010101) >>> 24; } return c; };
+  const inside = (a, T) => { for (let i = 0; i < words; i++) if (a[i] & ~T[i]) return false; return true; };
+  const hits = (a, b) => { for (let i = 0; i < words; i++) if (a[i] & b[i]) return true; return false; };
+
+  function covers(T, must, skip) {
+    const rv = relevantVars(T);
+    const usable = lits.map((_, j) => j).filter(j => lits[j].vars.some(v => rv.has(v)) && hits(lits[j].m, T));
+    const masks = [];
+    const found = [], keys = new Set(skip || []);
+    const covered = bs();
+    let frontier = [{ l: [], m: full }];
+    if (inside(full, T) && (!must || any(must))) {   // the PF finish alone does it
+      keys.add(""); found.push([]); masks.push(full); frontier = [];
+      for (let i = 0; i < words; i++) covered[i] = full[i];
+    }
+    for (let size = 1; size <= RC_SCEN_MAX && frontier.length; size++) {
+      const next = [];
+      for (const f of frontier) {
+        const last = f.l.length ? f.l[f.l.length - 1] : -1;
+        for (const j of usable) {
+          if (j <= last || f.l.some(i => lits[i].v === lits[j].v)) continue;
+          const l = f.l.concat(j);
+          if (l.some((_, k) => keys.has(l.filter((__, q) => q !== k).join(",")))) continue;
+          const lm = lits[j].m;
+          for (let i = 0; i < words; i++) scratch[i] = f.m[i] & lm[i];
+          if (!any(scratch) || !hits(scratch, T) || (must && !hits(scratch, must))) continue;
+          const m = scratch.slice();
+          if (inside(m, T)) {
+            keys.add(l.join(","));
+            // Same outcomes as one already listed ("a loss + a median win" vs
+            // "a loss + at least one win") — keep the first.
+            if (masks.some(x => x.every((v, i) => v === m[i]))) continue;
+            masks.push(m);
+            found.push(l);
+            for (let i = 0; i < words; i++) covered[i] |= m[i];
+          } else next.push({ l, m });
+        }
+      }
+      // Beam: in a 14-team median league there are ~100k three-result combinations
+      // per answer; carry on only with the pairs that already decide the most.
+      if (next.length > RC_SCEN_BEAM) {
+        for (const f of next) f.q = pop(andInto(f.m, T)) / pop(f.m);
+        next.sort((a, b) => b.q - a.q).length = RC_SCEN_BEAM;
+      }
+      frontier = next;
+    }
+    // A line implied by another one no longer than it says nothing new ("a win"
+    // next to "at least one win").
+    const keep = found.map((_, i) => !found.some((g, j) => j !== i && g.length <= found[i].length
+      && inside(masks[i], masks[j]) && (j < i || !inside(masks[j], masks[i]))));
+    const kept = found.filter((_, i) => keep[i]);
+    found.length = 0; found.push(...kept);
+    // "…or other combinations" when the short lists don't reach every way in.
+    const target = must || T;
+    let complete = true;
+    for (let i = 0; i < words; i++) if (target[i] & ~covered[i]) { complete = false; break; }
+    return { found, complete, keys };
+  }
+
+  const out = {};
+  teams.forEach((t, x) => {
+    const res = {};
+    for (const g of goals) {
+      const s = st[x][g.key];
+      if (isAll(s.yes)) { res[g.key] = { clinched: true }; continue; }
+      if (!any(s.possible)) { res[g.key] = { out: true }; continue; }
+      const yes = covers(s.yes);
+      const cond = [];
+      // Biggest PF conditions first; each is "these results AND this PF finish".
+      const pfs = [...s.pf.values()].sort((a, b) => {
+        const c = m => m.mask.reduce((s2, v) => s2 + (v ? 1 : 0), 0);
+        return c(b) - c(a);
+      }).slice(0, 4);
+      for (const c of pfs) {
+        const T = bs();
+        for (let i = 0; i < words; i++) T[i] = s.yes[i] | c.mask[i];
+        const r = covers(T, c.mask, yes.keys);
+        for (const l of r.found) cond.push({ lits: l, pf: c });
+      }
+      // Shortest first; among equals, the ones about this team's own game first.
+      const own = l => l.filter(i => { const L = lits[i]; return L.w === t.rid || L.l === t.rid || L.t === t.rid; }).length;
+      const rank = (a, b) => a.length - b.length || own(b) - own(a);
+      const orderLits = l => l.slice().sort((a, b) => own([b]) - own([a]));
+      res[g.key] = {
+        yes: yes.found.sort(rank).map(l => ({ lits: orderLits(l) })),
+        pf: cond.sort((a, b) => rank(a.lits, b.lits)).map(c => ({ ...c, lits: orderLits(c.lits) })),
+        more: !yes.complete || cond.length > RC_SCEN_SHOW || (!yes.found.length && !cond.length),
+      };
+    }
+    out[t.rid] = res;
+  });
+
+  const pfOf = Object.fromEntries(teams.map(t => [t.rid, t.pf || 0]));
+  return {
+    goals: goals.map(g => g.key), byRid: out, lits, pfOf, median,
+    opp: Object.fromEntries(ids.map((r, i) => [r, opp[i] >= 0 ? ids[opp[i]] : null])),
+    outcomes: N,
+  };
+}
+
+// Plain words for a scenario, from team `rid`'s point of view.
+function rcScenLitText(sc, lit, rid, name) {
+  if (lit.kind === "h2h") {
+    if (lit.w === rid) return "a win";
+    if (lit.l === rid) return "a loss";
+    return `${name(lit.w)} beats ${name(lit.l)}`;
+  }
+  if (lit.t === rid) return lit.up ? "a median win" : "a median loss";
+  return `${name(lit.t)} ${lit.up ? "beats" : "loses to"} the median`;
+}
+// "if X outscores Y by more than 10.0" when X trails Y on PF; "unless Y outscores
+// X by 40.0+" when X leads (the same condition, said the way it reads).
+function rcScenPfText(c, rid, pfOf, name) {
+  const need = [], unless = [];
+  for (const y of c.R) {
+    const d = pfOf[rid] - pfOf[y];
+    if (d > 0) unless.push({ y, d, t: `${name(y)} outscores ${name(rid)} by ${rcPts(d)}+` });
+    else need.push({ y, d, t: d < 0 ? `${name(rid)} outscores ${name(y)} by ${rcPts(-d)}+` : `${name(rid)} outscores ${name(y)}` });
+  }
+  if (c.m > 0) {
+    const parts = need.map(x => x.t).concat(unless.map(x => `${name(x.y)} doesn't outscore ${name(rid)} by ${rcPts(x.d)}+`));
+    return `if at least ${c.R.length - c.m} of these: ${parts.join("; ")}`;
+  }
+  return [need.length ? `if ${need.map(x => x.t).join(" and ")}` : "",
+          unless.length ? `unless ${unless.map(x => x.t).join(" or ")}` : ""].filter(Boolean).join(", ");
+}
+// [{goal, label, clinched?, out?, lines: [text]}] for one team.
+function rcScenLines(sc, rid, name, playoffTeams) {
+  const res = sc.byRid[rid];
+  const labels = { seed1: sc.goals.includes("bye") ? "The 1 seed" : "The 1 seed (bye)", bye: "A bye", playoff: "A playoff spot" };
+  const order = sc.goals.slice();                         // best goal first
+  const firstClinched = order.findIndex(g => res[g].clinched);
+  const show = firstClinched < 0 ? order : order.slice(0, firstClinched + 1);
+  return show.map(g => {
+    const r = res[g];
+    if (r.clinched) return { goal: g, label: labels[g], clinched: true, lines: [] };
+    if (r.out) return { goal: g, label: labels[g], out: true, lines: [] };
+    const txt = l => l.map(i => rcScenLitText(sc, sc.lits[i], rid, name)).join(" + ");
+    const lines = r.yes.map(s => txt(s.lits))
+      .concat(r.pf.map(s => `${s.lits.length ? txt(s.lits) : "any result"}, ${rcScenPfText(s.pf, rid, sc.pfOf, name)}`));
+    return { goal: g, label: labels[g], lines: lines.slice(0, RC_SCEN_SHOW), more: r.more || lines.length > RC_SCEN_SHOW };
+  });
+}
+
 // ── Playoff odds (pure apart from the engine globals) ───────────────────────
 
 // simTeams: [{rosterId, wins, fpts, maxPf?}]. pidsByRid: {rid: [sleeperPid]}.
@@ -319,6 +719,20 @@ function rcFinishModel(base, weekRows, sim) {
   const rules = base.rules || RC_RULES_DEFAULT;
   const status = rcClinchStatus(base.teams, gamesLeft, base.playoffTeams, base.byeSlots,
     rules.format === "div" ? base.divisions || null : null, rules);
+  // Final week: exact scenarios (PF and the schedule included) — they also settle
+  // clinches and eliminations the conservative record-only test can't see.
+  const scen = base.futureWeeks.length === 1 && base.finalPairs?.length
+    ? rcScenarios({ teams: base.teams, pairs: base.finalPairs, median: base.median, playoffTeams: base.playoffTeams,
+        byeSlots: base.byeSlots, rules, h2h: base.h2h, divisions: base.divisions }) : null;
+  if (scen) {
+    const byeKey = scen.goals.includes("bye") ? "bye" : "seed1";
+    for (const t of base.teams) {
+      const r = scen.byRid[t.rid], s = status[t.rid];
+      if (r.playoff.clinched) s.playoff = true;
+      if (r.playoff.out) s.eliminated = true;
+      if (base.byeSlots > 0 && r[byeKey].clinched) s.bye = true;
+    }
+  }
   for (const t of base.teams) {
     Object.assign(t, recs[t.rid], status[t.rid]);
     t.odds = sim?.odds?.[t.rid] ?? null;
@@ -332,6 +746,7 @@ function rcFinishModel(base, weekRows, sim) {
   return {
     ...base,
     gamesLeft,
+    scenarios: scen, scenWeek: scen ? base.futureWeeks[0] : null,
     oddsFallback: !!sim?.fallback,
     groups: {
       playoff: seeded,
@@ -339,6 +754,13 @@ function rcFinishModel(base, weekRows, sim) {
       out: base.teams.filter(t => t.standing > base.playoffTeams && t.eliminated),
     },
   };
+}
+
+// Sleeper matchup rows → [[rosterA, rosterB]] (rows without a pair are byes).
+function rcPairsFromRows(rows) {
+  const g = {};
+  for (const r of rows) if (r.matchup_id != null && r.roster_id != null) (g[r.matchup_id] = g[r.matchup_id] || []).push(r.roster_id);
+  return Object.values(g).filter(p => p.length === 2);
 }
 
 // raw: {league, rosters, users, matchups:{week: rows}, projByWeek, tradedPicks, bracket, players}
@@ -385,7 +807,8 @@ function rcBuildSleeper(raw) {
   const teams = rcOrderTeams(teamsRaw, playoffTeams, rules, h2h, divisions);
 
   const base = {
-    source: "sleeper", teams, rules, divisions, leagueName: league.name, season: league.season, status: league.status,
+    source: "sleeper", teams, rules, divisions, h2h,
+    finalPairs: futureWeeks.length === 1 ? rcPairsFromRows(raw.matchups[futureWeeks[0]] || []) : null, leagueName: league.name, season: league.season, status: league.status,
     lastWeek: banked, regWeeks, futureWeeks, playoffTeams, median,
     byeSlots: bracketByeSlots(playoffTeams), numTeams: rosters.length,
     dynasty: st.type === 2, bestBall: st.best_ball === 1,
@@ -476,7 +899,9 @@ function rcBuildEspn(raw) {
 
   const base = {
     source: "espn", teams, leagueName: raw.leagueName || "", season: d.seasonId,
-    rules, divisions,
+    rules, divisions, h2h,
+    finalPairs: futureWeeks.length === 1 ? reg.filter(m => m.matchupPeriodId === futureWeeks[0] && m.home && m.away)
+      .map(m => [m.home.teamId, m.away.teamId]) : null,
     lastWeek: regWeeks - futureWeeks.length, regWeeks, futureWeeks, playoffTeams, median: false,
     byeSlots: bracketByeSlots(playoffTeams), numTeams: d.teams.length, dynasty: false,
   };
@@ -630,12 +1055,54 @@ function rcHtml(m) {
     ${section("🏆 Playoff Picture", rcTeamTable(m.groups.playoff, m))}
     ${section("🔥 Still in the Hunt", rcTeamTable(m.groups.hunt, m))}
     ${section("💀 Eliminated", rcTeamTable(m.groups.out, m))}
+    ${m.scenarios ? section(`🧮 Week ${m.scenWeek}: What It Takes`, rcScenHtml(m)) : ""}
     ${m.draft ? section(`📋 Projected ${rcEsc(m.draft.season)} Draft Order`, rcDraftHtml(m)) : ""}
     <p class="rc-note">Playoff % — ${RC_SIMS.toLocaleString()} simulations of the remaining schedule from each team's
       current record, using ${m.oddsFallback ? "each team's average score so far (weekly projections weren't available)"
       : "Sleeper's weekly projections for each roster's best lineup, scored with this league's settings"} — the same
       engine as helper.ffhistorian.com. Clinched / eliminated are mathematical: a team that could still tie on record counts as able to pass you.
       ${m.unmatched ? `${m.unmatched} rostered ESPN player${m.unmatched === 1 ? "" : "s"} couldn't be matched to a projection.` : ""}</p>`;
+}
+
+// Teams in standings order with something still to clinch; the rest in one line.
+function rcScenRows(m) {
+  const sc = m.scenarios;
+  const byRid = Object.fromEntries(m.teams.map(t => [t.rid, t]));
+  const name = rid => byRid[rid]?.owner || String(rid);
+  const live = [], settled = [];
+  for (const t of m.teams) {
+    const g = rcScenLines(sc, t.rid, name, m.playoffTeams);
+    if (g.some(x => !x.clinched && !x.out)) live.push({ t, g });
+    else settled.push({ t, g });
+  }
+  return { live, settled, name };
+}
+function rcScenSettledText(g) {
+  const c = g.find(x => x.clinched);
+  return c ? `${c.label.replace(/^The /, "the ").replace(/^A /, "a ")} locked` : "eliminated";
+}
+function rcScenHtml(m) {
+  const sc = m.scenarios;
+  const { live, settled, name } = rcScenRows(m);
+  const goalHtml = x => x.clinched ? `<div class="rc-sc-goal"><span class="rc-sc-lbl">${x.label}</span><span class="rc-tag rc-tag-in">Clinched</span></div>`
+    : x.out ? `<div class="rc-sc-goal rc-sc-out"><span class="rc-sc-lbl">${x.label}</span><span>Out of reach</span></div>`
+    : `<div class="rc-sc-goal"><span class="rc-sc-lbl">${x.label}</span><ul class="rc-sc-list">${
+        x.lines.map((l, i) => `<li>${i ? "<em>or</em> " : ""}${rcEsc(l)}</li>`).join("")}${
+        x.more ? `<li class="rc-sc-more">${x.lines.length ? "<em>or</em> other combinations" : "Needs four or more results to go their way"}</li>` : ""}</ul></div>`;
+  const cards = live.map(({ t, g }) => {
+    const o = sc.opp[t.rid];
+    return `<div class="rc-sc-card">
+      <div class="rc-sc-head"><span class="rc-owner-name">${t.standing}. ${rcEsc(t.owner)}</span>
+        <span class="rc-sc-meta">${rcRec(m.median ? t.withMed : t.h2h)} · ${rcPts(t.pf)} PF${o != null ? ` · vs ${rcEsc(name(o))}` : " · no game"}</span></div>
+      ${g.filter(x => !x.out || x.goal === "playoff").map(goalHtml).join("")}
+    </div>`;
+  }).join("");
+  const rest = settled.length ? `<p class="rc-note">Nothing left to decide: ${settled.map(({ t, g }) =>
+    `${rcEsc(t.owner)} (${rcScenSettledText(g)})`).join(" · ")}.</p>` : "";
+  return `<div class="rc-sc-grid">${cards || `<p class="rc-empty">Every spot is already decided.</p>`}</div>${rest}
+    <p class="rc-note">Each line is enough on its own. Every result of week ${m.scenWeek}'s real matchups${m.median ? " and the median games" : ""}
+      was played out (${sc.outcomes.toLocaleString()} combinations) under the rules above; where records end level, the PF line
+      says the points margin that decides it. Ties aren't counted.</p>`;
 }
 
 function rcRulesHtml(m) {
@@ -687,6 +1154,19 @@ function rcText(m) {
     ...block("🔥 STILL IN THE HUNT", m.groups.hunt),
     ...block("💀 ELIMINATED", m.groups.out),
   ];
+  if (m.scenarios) {
+    const { live } = rcScenRows(m);
+    if (live.length) out.push(`🧮 WEEK ${m.scenWeek}: WHAT IT TAKES`);
+    for (const { t, g } of live) {
+      out.push(`${t.owner}`);
+      for (const x of g) {
+        if (x.clinched) out.push(`  ${x.label}: clinched`);
+        else if (!x.out) out.push(`  ${x.label}: ${x.lines.length ? x.lines.join(" OR ") + (x.more ? " OR other combinations" : "") : "needs four or more results to go their way"}`);
+        else if (x.goal === "playoff") out.push(`  ${x.label}: out of reach`);
+      }
+    }
+    if (live.length) out.push("");
+  }
   if (m.draft) {
     out.push(`📋 PROJECTED ${m.draft.season} DRAFT ORDER (Round 1)`);
     for (const p of m.draft.byRound[0]) {
@@ -729,6 +1209,19 @@ const RC_CSS = `
   .rc-rule-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .rc-rule-row .year-pills { margin: 0; flex-wrap: wrap; }
   .rc-rule-lbl { font-family: var(--font-display), serif; font-size: 0.7rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--brown-light); min-width: 120px; }
+  .rc-sc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+  .rc-sc-card { background: var(--card); border: 1px solid var(--edge); border-radius: 10px; padding: 12px 14px; color: var(--card-text); }
+  .rc-sc-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+  .rc-sc-card .rc-owner-name { color: var(--card-text); }
+  .rc-sc-meta { font-size: 0.82rem; color: var(--card-muted); }
+  .rc-sc-goal { margin-top: 6px; font-size: 0.88rem; }
+  .rc-sc-goal .rc-tag { margin-left: 0; }
+  .rc-sc-lbl { display: block; font-family: var(--font-display), serif; font-size: 0.66rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--card-gold); margin-bottom: 2px; }
+  .rc-sc-out { color: var(--card-muted); }
+  .rc-sc-list { margin: 0; padding-left: 16px; }
+  .rc-sc-list li { margin: 1px 0; }
+  .rc-sc-list em { color: var(--card-muted); font-style: italic; }
+  .rc-sc-more { color: var(--card-muted); }
   .rc-note { margin-top: 10px; font-family: var(--font-body), serif; font-size: 0.85rem; font-style: italic; color: var(--brown-light); }
   @media (max-width: 600px) {
     .standings-table td.rc-pos { width: 34px; }
@@ -747,7 +1240,7 @@ function rcInjectCss() {
 
 function rcOpen(opts) {
   rcInjectCss();
-  if (!RC.rules) RC.rules = rcLoadRules();
+  if (!RC.rules) RC.rules = rcLoadRules(opts.rules);
   RC.opts = opts;
   if (!RC.model && !RC.loading) rcGenerate(false);
 }
@@ -786,6 +1279,6 @@ async function rcCopy() {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { rcRecords, rcClinchStatus, rcH2h, rcOrderTeams, rcRulesText, rcDraftSlots, rcPlayoffFinish, rcPickHolder,
+  module.exports = { rcScenarios, rcScenLines, rcPairsFromRows, rcRecords, rcClinchStatus, rcH2h, rcOrderTeams, rcRulesText, rcDraftSlots, rcPlayoffFinish, rcPickHolder,
                      rcBuildSleeper, rcBuildEspn, rcText, rcHtml, rcNameKey };
 }

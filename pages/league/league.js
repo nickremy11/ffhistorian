@@ -37,6 +37,7 @@ function applyLeague(L) {
     seasons: L.seasons,
     draftIds: L.draftIds || {},
     hasDivisions: !!L.hasDivisions,
+    recapRules: L.recapRules || null,
   };
   IS_DYNASTY = L.format !== "redraft";
   IS_ESPN    = L.platform === "espn";
@@ -837,7 +838,8 @@ function switchTab(tab, btn) {
     season: Math.max(...Object.keys(LEAGUE_CONFIG.seasons).map(Number)),
     leagueName: LEAGUE_CONFIG.name,
     ownerName: id => ownerMap[canonicalUserId(id)]?.display_name || id,
-  } : { seasons: LEAGUE_CONFIG.seasons, players: () => playerMap });
+    rules: LEAGUE_CONFIG.recapRules,
+  } : { seasons: LEAGUE_CONFIG.seasons, players: () => playerMap, rules: LEAGUE_CONFIG.recapRules });
 }
 let recordsLoaded = false;
 
