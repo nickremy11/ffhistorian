@@ -1245,13 +1245,13 @@ function rcScenCopyRows(m) {
 // The same, as HTML for apps that take formatted paste (Docs, email, Notes).
 function rcScenCopyHtml(m) {
   const e = rcEsc;
-  const title = `${m.leagueName ? m.leagueName + " — " : ""}${m.season} Week ${m.lastWeek} Recap`;
   const body = rcScenCopyRows(m).map(({ owner, goals }) => `<p><b>${e(owner)}</b></p><ul>${goals.map(x =>
     x.text != null ? `<li><b>${e(x.label)}:</b> ${e(x.text)}</li>`
       : `<li><b>${e(x.label)}</b>, any of:<ul>${x.ways.map(w => `<li>${e(w)}</li>`).join("")}</ul></li>`).join("")}</ul>`).join("");
-  return `<p><b>${e(title)}</b><br><i>${e(rcRulesText(m))}</i></p><p><b>🧮 Week ${m.scenWeek}: What It Takes</b></p>${body}`;
+  return `<p><b>🧮 Week ${m.scenWeek}: What It Takes</b></p>${body}`;
 }
-// part: "recap" (standings + draft order) or "scen" (the What It Takes block).
+// part: "recap" (standings + draft order) or "scen" (the What It Takes block on
+// its own — no title, since it's posted after the recap in the same thread).
 function rcText(m, part = "recap") {
   const rec = t => m.median
     ? `${rcRec(t.withMed)} (w/o med ${rcRec(t.h2h)}, AP ${rcRec(t.ap)})`
@@ -1260,7 +1260,7 @@ function rcText(m, part = "recap") {
     + (m.gamesLeft > 0 && t.bye ? " · CLINCHED BYE" : m.gamesLeft > 0 && t.playoff ? " · CLINCHED" : "");
   const block = (title, rows) => rows.length ? [`${title}`, ...rows.map(line), ""] : [];
   const title = `${m.leagueName ? m.leagueName + " — " : ""}${m.season} Week ${m.lastWeek} Recap`;
-  const out = part === "scen" ? [title, rcRulesText(m), ""] : [
+  const out = part === "scen" ? [] : [
     title, rcRulesText(m), "",
     ...block("🏆 PLAYOFF PICTURE", m.groups.playoff),
     ...block("🔥 STILL IN THE HUNT", m.groups.hunt),
