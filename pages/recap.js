@@ -24,7 +24,7 @@
 // ════════════════════════════════════════════════════════════════════════════
 
 const RC_HELPER   = "https://helper.ffhistorian.com";
-const RC_ENGINE_V = "20261208"; // bump with helper's ?v= stamp when the engine changes
+const RC_ENGINE_V = "20261208b"; // bump with helper's ?v= stamp when the engine changes
 const RC_SIMS     = 10000;
 
 const RC = { opts: null, model: null, loading: false, round: 1, error: null, last: null, rules: null };
@@ -394,7 +394,7 @@ function rcScenarios(inp) {
   const beat = new Array(n).fill(-1);
   const h2hFn = (a, b) => (H[a]?.[b] || 0) + (beat[idx.get(a)] === idx.get(b) ? 1 : 0);
   const useH2h = rules.tiebreak === "h2h";
-  const W = new Array(n).fill(0), PT = new Array(n).fill(0);
+  const W = new Array(n).fill(0), hw = new Array(n).fill(0), PT = new Array(n).fill(0);
   const seedSlow = (x, ahead) => {
     for (let y = 0; y < n; y++) pts[ids[y]] = PT[y];
     const { seeds } = playoffSeeds(ids, wins, pts, playoffTeams, rules, h2hFn, div);
@@ -403,25 +403,9 @@ function rcScenarios(inp) {
   };
   // Same order as helper's recordOrder()/playoffSeeds() without divisions, on
   // plain arrays (this runs hundreds of thousands of times in a median league).
-  // H2H restarts after each team is placed (as recordOrder does), so a team's
-  // place in its block is found by picking the block's teams off one at a time.
-  const recRank = a => {
-    let r = 0;
-    const rem = [];
-    for (let b = 0; b < n; b++) if (W[b] > W[a]) r++; else if (W[b] === W[a]) rem.push(b);
-    if (!useH2h) { for (const b of rem) if (b !== a && PT[b] > PT[a]) r++; return r; }
-    while (rem.length > 1) {
-      let best = 0, bh = -1;
-      for (let k = 0; k < rem.length; k++) {
-        let h = 0;
-        for (const c of rem) if (c !== rem[k]) h += h2hFn(ids[rem[k]], ids[c]);
-        if (h > bh || (h === bh && PT[rem[k]] > PT[rem[best]])) { best = k; bh = h; }
-      }
-      if (rem[best] === a) return r;
-      r++; rem.splice(best, 1);
-    }
-    return r;
-  };
+  const before = (b, a) => W[b] !== W[a] ? W[b] > W[a]
+    : useH2h && hw[b] !== hw[a] ? hw[b] > hw[a] : PT[b] > PT[a];
+  const recRank = a => { let r = 0; for (let b = 0; b < n; b++) if (b !== a && before(b, a)) r++; return r; };
   const nSeeds = Math.min(playoffTeams, n);
   const seedFast = x => {
     const r = recRank(x);
@@ -444,6 +428,10 @@ function rcScenarios(inp) {
     const won = new Array(n).fill(0);
     P.forEach(([a, b], i) => { const W = w[i] ? b : a, L = w[i] ? a : b; won[W] = 1; beat[W] = L; });
     for (let t = 0; t < n; t++) wins[ids[t]] = W[t] = base[t] + won[t] + (ab ? ab[t] : 0);
+    if (useH2h) for (let a = 0; a < n; a++) {
+      hw[a] = 0;
+      for (let b = 0; b < n; b++) if (b !== a && W[b] === W[a]) hw[a] += h2hFn(ids[a], ids[b]);
+    }
     // Under the PF spot: the record of the (N-1)th best team; anyone at or below
     // it can land in the pool that the last spot is decided on PF from.
     const poolCut = pfSpot ? ids.map(r => wins[r]).sort((a, b) => b - a)[Math.max(0, playoffTeams - 2)] : 0;
