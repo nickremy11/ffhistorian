@@ -108,6 +108,25 @@ function displayNameForSeason(uid, year) {
   return TEAM_NAME_ALIASES[raw] || raw;
 }
 
+// Team name under the username (site rule: username first, team second).
+// A season's own team name, or the newest one for All Time / career lists.
+function ownerTeamName(uid, year) {
+  const t = ownerMap[uid]?.teams;
+  if (!t) return "";
+  if (year && year !== "alltime") return t[year] || "";
+  return t[Object.keys(t).sort().at(-1)] || "";
+}
+// The small second line. Empty when the league shows team names as the name
+// or has none at all; a blank placeholder otherwise, so every row in a table
+// or list keeps the same height.
+function ownerTeamLine(uid, year, name) {
+  if (OWNER_LABEL === "team") return "";
+  if (!Object.values(ownerMap).some(o => o.teams)) return "";
+  const tn = ownerTeamName(uid, year);
+  const show = tn && tn !== name && canonicalName(tn) !== name;
+  return `<span class="own-team"${show ? ` title="${escHtml(tn)}"` : ""}>${show ? escHtml(tn) : "&nbsp;"}</span>`;
+}
+
 // Owners on a roster in the newest season (owner or co-owner) — "*" on Standings.
 let _activeIds = null;
 function activeMemberIds() {
@@ -730,9 +749,9 @@ async function fetchAllSeasons() {
         i => apiFetch(`/${lid}/matchups/${i + 1}`).catch(() => []));
 
       users.forEach(u => {
-        // OWNER_LABEL: "user" (the default everywhere) or "team" (a curated opt-in)
-        // (redraft — team names churn every season; ESPN's display_name is the
-        // owner's first + last name, from the worker).
+        // OWNER_LABEL: "user" (the default everywhere) or "team" (a curated opt-in).
+        // With "user", each season's team name rides along in .teams[year] and is
+        // shown smaller under the username (ownerTeamLine).
         const rawName = OWNER_LABEL === "team"
           ? (u.metadata?.team_name || u.display_name || u.user_id)
           : (u.display_name || u.metadata?.team_name || u.user_id);
@@ -749,6 +768,8 @@ async function fetchAllSeasons() {
             usersSeen[cuid].display_name = canonicalName(rawName);
           }
         }
+        const tn = (u.metadata?.team_name || "").trim();
+        if (tn) (usersSeen[cuid].teams ||= {})[year] = tn;
       });
 
       const rosterUserMap = {};
@@ -1094,7 +1115,7 @@ function renderStandings(year, sortCol, sortDir) {
       if (awards_yr.includes("div"))      awards += `<span class="champ-tag" title="Division Champion" style="background:var(--brown-mid)">🏅</span>`;
     }
 
-    html += `<tr><td>${badge}${name}${activeMark(uid)}${awards}${franchiseLinkTags(uid)}</td>`
+    html += `<tr><td><div class="own-cell">${badge}<div class="own-text"><div>${name}${activeMark(uid)}${awards}${franchiseLinkTags(uid)}</div>${ownerTeamLine(uid, year, name)}</div></div></td>`
       + cols.slice(1).map(c => `<td class="${[c.cls, tierCls(c)].filter(Boolean).join(" ")}">${c.cell(rec)}</td>`).join("")
       + `</tr>`;
   });
@@ -1501,7 +1522,7 @@ function loadRecords() {
         if (curLoss > maxLoss) { maxLoss = curLoss; maxLossCtx = `${g.year} Wk ${g.week}`; }
       }
     });
-    streakData[uid] = { maxWin, maxLoss, maxWinCtx, maxLossCtx, name: ownerMap[uid]?.display_name || uid };
+    streakData[uid] = { uid, maxWin, maxLoss, maxWinCtx, maxLossCtx, name: ownerMap[uid]?.display_name || uid };
   });
 
   // Top 10 win streaks
@@ -1525,7 +1546,7 @@ function loadRecords() {
       const pf = (r.settings?.fpts || 0) + (r.settings?.fpts_decimal || 0) / 100;
       if (pf === 0) return;
       const key = `${uid}:${year}`;
-      seasonPF[key] = { name: ownerMap[uid]?.display_name || uid, year, totalPF: pf };
+      seasonPF[key] = { uid, name: ownerMap[uid]?.display_name || uid, year, totalPF: pf };
     });
   });
   const topScoringSeasons = Object.values(seasonPF)
@@ -1559,7 +1580,7 @@ function loadRecords() {
     return items.map((s, i) => `
       <li>
         <span class="records-rank">${rankIcon(i)}</span>
-        <span class="records-name">${s.name}</span>
+        <span class="records-name"><span>${s.name}</span>${ownerTeamLine(s.uid, null, s.name)}</span>
         <span class="records-meta">ended ${s[ctx]}</span>
         <span class="records-val">${s[key]} in a row</span>
       </li>`).join("");
@@ -1569,7 +1590,7 @@ function loadRecords() {
     return items.map((g, i) => `
       <li>
         <span class="records-rank">${rankIcon(i)}</span>
-        <span class="records-name">${g.name}</span>
+        <span class="records-name"><span>${g.name}</span>${ownerTeamLine(g.uid, g.year, g.name)}</span>
         <span class="records-meta">${g.year} Wk ${g.week} vs ${g.opp}</span>
         <span class="records-val">${g.pts.toFixed(2)}</span>
       </li>`).join("");
@@ -1593,7 +1614,7 @@ function loadRecords() {
     return items.map((s, i) => `
       <li>
         <span class="records-rank">${rankIcon(i)}</span>
-        <span class="records-name">${s.name}</span>
+        <span class="records-name"><span>${s.name}</span>${ownerTeamLine(s.uid, s.year, s.name)}</span>
         <span class="records-meta">${s.year} season</span>
         <span class="records-val">${s.totalPF.toFixed(2)}</span>
       </li>`).join("");

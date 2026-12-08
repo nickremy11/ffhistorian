@@ -265,6 +265,19 @@ body {
 .records-list li:last-child { border-bottom: none; }
 .records-rank { font-family: var(--font-display), serif; font-size: 0.7rem; color: var(--gold); min-width: 24px; }
 .records-name { flex: 1; padding: 0 10px; color: var(--ink); }
+.records-name { min-width: 0; }
+.records-name > span:first-child { display: block; }
+
+/* Username first, team name smaller underneath (ownerTeamLine in league.js).
+   One line, ellipsis — capped in ch so a long team name never widens a column. */
+.own-cell { display: flex; align-items: center; }
+.own-cell .rank-badge { flex: none; }
+.own-text { min-width: 0; }
+.own-team {
+  display: block; max-width: min(26ch, 40vw);
+  font-size: 0.72em; line-height: 1.25; color: var(--brown-light); opacity: 0.85;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .records-meta { font-size: 0.8rem; color: var(--brown-light); padding: 0 8px; }
 .records-val { font-family: var(--font-head), serif; font-weight: 700; color: var(--brown-dark); white-space: nowrap; }
 
