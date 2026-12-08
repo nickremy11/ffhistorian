@@ -1122,7 +1122,8 @@ function rcHtml(m) {
         <div class="rc-sub">${rcEsc(sub)}</div>
       </div>
       <div class="rc-actions">
-        <button class="lookup-btn rc-btn" onclick="rcCopy()">⧉ Copy as text</button>
+        <button class="lookup-btn rc-btn" onclick="rcCopy()">⧉ Copy recap</button>
+        ${m.scenarios && rcScenRows(m).live.length ? `<button class="lookup-btn rc-btn" onclick="rcCopy('scen')">⧉ Copy What It Takes</button>` : ""}
         <button class="lookup-btn rc-btn" onclick="rcGenerate(true)">↻ Regenerate</button>
       </div>
     </div>
@@ -1216,20 +1217,22 @@ function rcSetRule(key, val) {
   }, 30);
 }
 
-function rcText(m) {
+// part: "recap" (standings + draft order) or "scen" (the What It Takes block).
+function rcText(m, part = "recap") {
   const rec = t => m.median
     ? `${rcRec(t.withMed)} (w/o med ${rcRec(t.h2h)}, AP ${rcRec(t.ap)})`
     : `${rcRec(t.h2h)} (w/ med ${rcRec(t.withMed)}, AP ${rcRec(t.ap)})`;
   const line = t => `${t.standing}. ${t.owner} — ${rec(t)} · ${rcPts(t.pf)} PF · ${rcPct(t.odds, t)}`
     + (m.gamesLeft > 0 && t.bye ? " · CLINCHED BYE" : m.gamesLeft > 0 && t.playoff ? " · CLINCHED" : "");
   const block = (title, rows) => rows.length ? [`${title}`, ...rows.map(line), ""] : [];
-  const out = [
-    `${m.leagueName ? m.leagueName + " — " : ""}${m.season} Week ${m.lastWeek} Recap`, rcRulesText(m), "",
+  const title = `${m.leagueName ? m.leagueName + " — " : ""}${m.season} Week ${m.lastWeek} Recap`;
+  const out = part === "scen" ? [title, rcRulesText(m), ""] : [
+    title, rcRulesText(m), "",
     ...block("🏆 PLAYOFF PICTURE", m.groups.playoff),
     ...block("🔥 STILL IN THE HUNT", m.groups.hunt),
     ...block("💀 ELIMINATED", m.groups.out),
   ];
-  if (m.scenarios) {
+  if (m.scenarios && part === "scen") {
     const { live } = rcScenRows(m);
     if (live.length) out.push(`🧮 WEEK ${m.scenWeek}: WHAT IT TAKES`);
     for (const { t, g } of live) {
@@ -1242,7 +1245,7 @@ function rcText(m) {
     }
     if (live.length) out.push("");
   }
-  if (m.draft) {
+  if (m.draft && part !== "scen") {
     out.push(`📋 PROJECTED ${m.draft.season} DRAFT ORDER (Round 1)`);
     for (const p of m.draft.byRound[0]) {
       out.push(`1.${String(p.slot).padStart(2, "0")} ${p.holder.owner}${p.traded ? ` (via ${p.orig.owner})` : ""} — ${rcPts(p.orig.maxPf ?? p.orig.pf)} Max PF`);
@@ -1342,12 +1345,12 @@ function rcSetRound(r) {
   if (RC.model) rcRoot().innerHTML = rcHtml(RC.model);
 }
 
-async function rcCopy() {
+async function rcCopy(part = "recap") {
   if (!RC.model) return;
-  const text = rcText(RC.model);
+  const text = rcText(RC.model, part);
   try {
     await navigator.clipboard.writeText(text);
-    if (typeof showToast === "function") showToast("Recap copied");
+    if (typeof showToast === "function") showToast(part === "scen" ? "What It Takes copied" : "Recap copied");
   } catch {
     window.prompt("Copy the recap:", text);
   }
