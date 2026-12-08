@@ -270,7 +270,8 @@ function rcClinchStatus(teams, gamesLeft, playoffTeams, byeSlots, divisions = nu
 const RC_SCEN_MAX = 3;          // results per combination
 const RC_SCEN_SHOW = 6;         // combinations listed per goal
 const RC_SCEN_BEAM = 120;       // partial combinations carried to the next length
-const RC_SCEN_REACH = 200;      // a PF gap this big can't be closed in one week
+const RC_SCEN_REACH = 200;
+const RC_SCEN_LOOSE = 5;        // most PF rivals in a merged fallback condition      // a PF gap this big can't be closed in one week
 
 function rcScenarios(inp) {
   const { teams, pairs, median, playoffTeams, byeSlots } = inp;
@@ -387,7 +388,7 @@ function rcScenarios(inp) {
   goals.push({ key: "playoff", k: playoffTeams });
 
   // Per team, per goal: yes (guaranteed), possible (best PF case), pf conditions.
-  const st = ids.map(() => Object.fromEntries(goals.map(g => [g.key, { yes: bs(), possible: bs(), pf: new Map() }])));
+  const st = ids.map(() => Object.fromEntries(goals.map(g => [g.key, { yes: bs(), possible: bs(), pf: new Map(), need: new Map() }])));
   const wins = {}, pts = {};
   const H = inp.h2h || {};
   const beat = new Array(n).fill(-1);
@@ -482,6 +483,7 @@ function rcScenarios(inp) {
         }
         if (m < 0) continue;                      // no PF finish among R guarantees it
         if (m >= R.length) { set(s.yes, o); continue; }
+        s.need.set(o, R.map(y => ids[y]));
         const key = `${R.map(y => ids[y]).sort((a, b) => String(a).localeCompare(String(b))).join(",")}|${m}`;
         if (!s.pf.has(key)) s.pf.set(key, { R: R.map(y => ids[y]), m, mask: bs() });
         set(s.pf.get(key).mask, o);
@@ -575,6 +577,29 @@ function rcScenarios(inp) {
         const r = covers(T, c.mask, yes.keys);
         for (const l of r.found) cond.push({ lits: l, pf: c });
       }
+      // Nothing short enough: the PF ties above split into a different set of
+      // rivals for every way the other games go, so no one condition covers them.
+      // Fall back to one that does — finish ahead on PF of EVERY rival who can tie
+      // under these results. Stricter than needed in some outcomes, but always
+      // enough, and it reads as one line ("a win + X loses, if you outscore X…").
+      let looseMore = false;
+      if (!yes.found.length && !cond.length && s.need.size) {
+        const pfAny = bs();
+        for (const c of s.pf.values()) for (let i = 0; i < words; i++) pfAny[i] |= c.mask[i];
+        const T = bs();
+        for (let i = 0; i < words; i++) T[i] = s.yes[i] | pfAny[i];
+        const r = covers(T, pfAny, yes.keys);
+        const loose = r.found.map(l => {
+          const m = full.slice();
+          for (const j of l) for (let i = 0; i < words; i++) m[i] &= lits[j].m[i];
+          const R = new Set();
+          for (const [o, need] of s.need) if (m[o >> 5] & (1 << (o & 31)) && pfAny[o >> 5] & (1 << (o & 31))) need.forEach(y => R.add(y));
+          return { lits: l, pf: { R: [...R], m: 0 } };
+        }).filter(c => c.pf.R.length && c.pf.R.length <= RC_SCEN_LOOSE)
+          .sort((a, b) => a.lits.length - b.lits.length || a.pf.R.length - b.pf.R.length);
+        cond.push(...loose.slice(0, 2));
+        if (loose.length > 2) looseMore = true;
+      }
       // Shortest first; among equals, the ones about this team's own game first.
       const own = l => l.filter(i => { const L = lits[i]; return L.w === t.rid || L.l === t.rid || L.t === t.rid; }).length;
       const rank = (a, b) => a.length - b.length || own(b) - own(a);
@@ -582,7 +607,7 @@ function rcScenarios(inp) {
       res[g.key] = {
         yes: yes.found.sort(rank).map(l => ({ lits: orderLits(l) })),
         pf: cond.sort((a, b) => rank(a.lits, b.lits)).map(c => ({ ...c, lits: orderLits(c.lits) })),
-        more: !yes.complete || cond.length > RC_SCEN_SHOW || (!yes.found.length && !cond.length),
+        more: looseMore || !yes.complete || cond.length > RC_SCEN_SHOW || (!yes.found.length && !cond.length),
       };
     }
     out[t.rid] = res;
@@ -619,7 +644,10 @@ function rcScenPfText(c, rid, pfOf, name) {
     const parts = need.map(x => x.t).concat(unless.map(x => `${name(x.y)} doesn't outscore ${name(rid)} by ${rcPts(x.d)}+`));
     return `if at least ${c.R.length - c.m} of these: ${parts.join("; ")}`;
   }
-  return [need.length ? `if ${need.map(x => x.t).join(" and ")}` : "",
+  need.sort((a, b) => b.d - a.d);
+  unless.sort((a, b) => a.d - b.d);
+  const ifs = need.map((x, i) => i ? (x.d < 0 ? `${name(x.y)} by ${rcPts(-x.d)}+` : name(x.y)) : x.t);
+  return [need.length ? `if ${ifs.length > 1 ? ifs.slice(0, -1).join(", ") + " and " + ifs.at(-1) : ifs[0]}` : "",
           unless.length ? `unless ${unless.map(x => x.t).join(" or ")}` : ""].filter(Boolean).join(", ");
 }
 // [{goal, label, clinched?, out?, lines: [text]}] for one team.
