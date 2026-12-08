@@ -1226,7 +1226,7 @@ function rcText(m, part = "recap") {
     + (m.gamesLeft > 0 && t.bye ? " · CLINCHED BYE" : m.gamesLeft > 0 && t.playoff ? " · CLINCHED" : "");
   const block = (title, rows) => rows.length ? [`${title}`, ...rows.map(line), ""] : [];
   const title = `${m.leagueName ? m.leagueName + " — " : ""}${m.season} Week ${m.lastWeek} Recap`;
-  const out = part === "scen" ? [title, rcRulesText(m), ""] : [
+  const out = part === "scen" ? [`**${title}**`, `*${rcRulesText(m)}*`, ""] : [
     title, rcRulesText(m), "",
     ...block("🏆 PLAYOFF PICTURE", m.groups.playoff),
     ...block("🔥 STILL IN THE HUNT", m.groups.hunt),
@@ -1234,16 +1234,25 @@ function rcText(m, part = "recap") {
   ];
   if (m.scenarios && part === "scen") {
     const { live } = rcScenRows(m);
-    if (live.length) out.push(`🧮 WEEK ${m.scenWeek}: WHAT IT TAKES`);
+    // Markdown that Discord / Slack-style chats render: bold names, one bullet
+    // per goal, and a sub-bullet per way in when there's more than one.
+    if (live.length) out.push(`**🧮 Week ${m.scenWeek}: What It Takes**`, "");
     for (const { t, g } of live) {
-      out.push(`${t.owner}`);
+      out.push(`**${t.owner}**`);
       for (const x of g) {
-        if (x.clinched) out.push(`  ${x.label}: clinched`);
-        else if (!x.out) out.push(`  ${x.label}: ${x.lines.length ? x.lines.join(" OR ") + (x.more ? " OR other combinations" : "") : "needs four or more results to go their way"}`);
-        else if (x.goal === "playoff") out.push(`  ${x.label}: out of reach`);
+        const head = `- **${x.label}:**`;
+        if (x.clinched) out.push(`${head} ✅ clinched`);
+        else if (x.out) { if (x.goal === "playoff") out.push(`${head} ❌ out of reach`); }
+        else if (!x.lines.length) out.push(`${head} needs four or more results to go their way`);
+        else if (x.lines.length === 1 && !x.more) out.push(`${head} ${x.lines[0]}`);
+        else {
+          out.push(`${head} any of`);
+          for (const l of x.lines) out.push(`  - ${l}`);
+          if (x.more) out.push(`  - *…or other combinations*`);
+        }
       }
+      out.push("");
     }
-    if (live.length) out.push("");
   }
   if (m.draft && part !== "scen") {
     out.push(`📋 PROJECTED ${m.draft.season} DRAFT ORDER (Round 1)`);
