@@ -953,7 +953,18 @@ function rcBuildEspn(raw) {
     if (!byName[k] || (p.team && !raw.players[byName[k]].team)) byName[k] = pid;
   }
 
-  const ownerName = raw.ownerName || (id => id);
+  // The page's name map fills in as the archive loads, so a Recap opened before
+  // that finishes gets back the raw SWID. Fall back to the season's own members,
+  // named the way the archive names them (First Last, else ESPN display name).
+  const cap = s => String(s || "").trim().toLowerCase().replace(/(^|[\s'-])\w/g, c => c.toUpperCase());
+  const memberName = id => {
+    const m = (d.members || []).find(x => x.id === id);
+    return m ? `${cap(m.firstName)} ${cap(m.lastName)}`.trim() || m.displayName || null : null;
+  };
+  const ownerName = id => {
+    const n = raw.ownerName ? raw.ownerName(id) : null;
+    return n && n !== id ? n : memberName(id) || id;
+  };
   const rules = raw.rules || RC_RULES_DEFAULT;
   const h2h = rcH2h(weekRows);
   const divisions = new Set(d.teams.map(t => t.divisionId)).size > 1
