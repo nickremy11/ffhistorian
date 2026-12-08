@@ -1228,6 +1228,29 @@ function rcSetRule(key, val) {
   }, 30);
 }
 
+// What It Takes as data, shared by the plain-text and the formatted copy.
+// [{owner, goals: [{label, text} | {label, ways: [..]}]}]
+function rcScenCopyRows(m) {
+  return rcScenRows(m).live.map(({ t, g }) => ({
+    owner: t.owner,
+    goals: g.flatMap(x => {
+      if (x.clinched) return [{ label: x.label, text: "✅ clinched" }];
+      if (x.out) return x.goal === "playoff" ? [{ label: x.label, text: "❌ out of reach" }] : [];
+      if (!x.lines.length) return [{ label: x.label, text: "needs four or more results to go their way" }];
+      if (x.lines.length === 1 && !x.more) return [{ label: x.label, text: x.lines[0] }];
+      return [{ label: x.label, ways: x.lines.concat(x.more ? ["…or other combinations"] : []) }];
+    }),
+  }));
+}
+// The same, as HTML for apps that take formatted paste (Docs, email, Notes).
+function rcScenCopyHtml(m) {
+  const e = rcEsc;
+  const title = `${m.leagueName ? m.leagueName + " — " : ""}${m.season} Week ${m.lastWeek} Recap`;
+  const body = rcScenCopyRows(m).map(({ owner, goals }) => `<p><b>${e(owner)}</b></p><ul>${goals.map(x =>
+    x.text != null ? `<li><b>${e(x.label)}:</b> ${e(x.text)}</li>`
+      : `<li><b>${e(x.label)}</b>, any of:<ul>${x.ways.map(w => `<li>${e(w)}</li>`).join("")}</ul></li>`).join("")}</ul>`).join("");
+  return `<p><b>${e(title)}</b><br><i>${e(rcRulesText(m))}</i></p><p><b>🧮 Week ${m.scenWeek}: What It Takes</b></p>${body}`;
+}
 // part: "recap" (standings + draft order) or "scen" (the What It Takes block).
 function rcText(m, part = "recap") {
   const rec = t => m.median
@@ -1237,30 +1260,20 @@ function rcText(m, part = "recap") {
     + (m.gamesLeft > 0 && t.bye ? " · CLINCHED BYE" : m.gamesLeft > 0 && t.playoff ? " · CLINCHED" : "");
   const block = (title, rows) => rows.length ? [`${title}`, ...rows.map(line), ""] : [];
   const title = `${m.leagueName ? m.leagueName + " — " : ""}${m.season} Week ${m.lastWeek} Recap`;
-  const out = part === "scen" ? [`**${title}**`, `*${rcRulesText(m)}*`, ""] : [
+  const out = part === "scen" ? [title, rcRulesText(m), ""] : [
     title, rcRulesText(m), "",
     ...block("🏆 PLAYOFF PICTURE", m.groups.playoff),
     ...block("🔥 STILL IN THE HUNT", m.groups.hunt),
     ...block("💀 ELIMINATED", m.groups.out),
   ];
   if (m.scenarios && part === "scen") {
+    out.push(`🧮 WEEK ${m.scenWeek}: WHAT IT TAKES`, "");
     const { live } = rcScenRows(m);
-    // Markdown that Discord / Slack-style chats render: bold names, one bullet
-    // per goal, and a sub-bullet per way in when there's more than one.
-    if (live.length) out.push(`**🧮 Week ${m.scenWeek}: What It Takes**`, "");
-    for (const { t, g } of live) {
-      out.push(`**${t.owner}**`);
-      for (const x of g) {
-        const head = `- **${x.label}:**`;
-        if (x.clinched) out.push(`${head} ✅ clinched`);
-        else if (x.out) { if (x.goal === "playoff") out.push(`${head} ❌ out of reach`); }
-        else if (!x.lines.length) out.push(`${head} needs four or more results to go their way`);
-        else if (x.lines.length === 1 && !x.more) out.push(`${head} ${x.lines[0]}`);
-        else {
-          out.push(`${head} any of`);
-          for (const l of x.lines) out.push(`  - ${l}`);
-          if (x.more) out.push(`  - *…or other combinations*`);
-        }
+    for (const { owner, goals } of rcScenCopyRows(m)) {
+      out.push(owner);
+      for (const x of goals) {
+        if (x.text != null) out.push(`• ${x.label}: ${x.text}`);
+        else { out.push(`• ${x.label}, any of:`); x.ways.forEach(w => out.push(`    ◦ ${w}`)); }
       }
       out.push("");
     }
@@ -1369,7 +1382,14 @@ async function rcCopy(part = "recap") {
   if (!RC.model) return;
   const text = rcText(RC.model, part);
   try {
-    await navigator.clipboard.writeText(text);
+    // What It Takes goes on the clipboard twice: formatted (bold, bullets) for
+    // apps that take it, plain text with • / ◦ bullets for everywhere else.
+    if (part === "scen" && typeof ClipboardItem === "function") {
+      await navigator.clipboard.write([new ClipboardItem({
+        "text/plain": new Blob([text], { type: "text/plain" }),
+        "text/html": new Blob([rcScenCopyHtml(RC.model)], { type: "text/html" }),
+      })]);
+    } else await navigator.clipboard.writeText(text);
     if (typeof showToast === "function") showToast(part === "scen" ? "What It Takes copied" : "Recap copied");
   } catch {
     window.prompt("Copy the recap:", text);
