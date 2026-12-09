@@ -12,7 +12,7 @@ function load() {
   const ctx = { window: stub, document: stub, addEventListener() {}, console, Math, module: { exports: {} },
                 localStorage: { getItem: () => null } };
   vm.createContext(ctx);
-  for (const f of ["shared-utils.js", "league-engine.js"]) vm.runInContext(fs.readFileSync(path.join(HELPER, f), "utf8"), ctx);
+  for (const f of ["shared-utils.js", "league-engine.js", "league-scenarios.js"]) vm.runInContext(fs.readFileSync(path.join(HELPER, f), "utf8"), ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../pages/recap.js"), "utf8") + ";this.X = module.exports", ctx);
   return ctx.X;
 }
