@@ -508,7 +508,9 @@ function rcBuildEspn(raw) {
     const o = t.record?.overall || {};
     const weeks = Object.values(weekRows).map(rows => rows.find(x => x.rid === t.id)?.pts).filter(p => p != null);
     return {
-      rid: t.id, owner: ownerName(t.primaryOwner), team: t.name || "",
+      // teamFirst: the team name leads and the owner is the second line.
+      rid: t.id, ...(raw.teamFirst && t.name ? { owner: t.name, team: ownerName(t.primaryOwner) }
+                                              : { owner: ownerName(t.primaryOwner), team: t.name || "" }),
       w: o.wins || 0, l: o.losses || 0, t: o.ties || 0,
       pf: o.pointsFor || weeks.reduce((a, b) => a + b, 0), maxPf: null, seed: t.playoffSeed,
       avgPts: weeks.length ? weeks.reduce((a, b) => a + b, 0) / weeks.length : null,
@@ -596,7 +598,7 @@ async function rcLoadEspn(opts) {
     rcJson(`/api/espn/${opts.espnKey}/recap/${opts.season}`),
     rcPlayers(opts),
   ]);
-  const raw = { data, players, ownerName: opts.ownerName, leagueName: opts.leagueName };
+  const raw = { data, players, ownerName: opts.ownerName, teamFirst: opts.teamFirst, leagueName: opts.leagueName };
   const pre = rcBuildEspn({ ...raw, projByWeek: null });
   raw.projByWeek = pre.futureWeeks.length ? await rcProjections(opts.season, pre.futureWeeks) : null;
   RC.last = { build: rcBuildEspn, raw };

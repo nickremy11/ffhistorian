@@ -41,9 +41,10 @@ function applyLeague(L) {
   };
   IS_DYNASTY = L.format !== "redraft";
   IS_ESPN    = L.platform === "espn";
-  // What names an owner: the username, in every format (site-wide rule, Dec 2026 —
-  // username first, team name second). A curated league can still opt into "team".
-  OWNER_LABEL = L.ownerName || "user";
+  // What names an owner (site-wide rule, Dec 2026): Sleeper-style leagues show the
+  // username first, team name second; ESPN shows the team name first, owner second.
+  // A curated league can override with ownerName.
+  OWNER_LABEL = L.ownerName || (IS_ESPN ? "team" : "user");
   OWNERSHIP_MERGES  = L.ownershipMerges || [];
   TEAM_NAME_ALIASES = L.teamNameAliases || {};
 }
@@ -104,12 +105,20 @@ function displayNameForSeason(uid, year) {
   // Check if this uid is a legacy owner with a season-specific name
   const merge = OWNERSHIP_MERGES.find(m => m.legacyUserId === uid || m.canonicalUserId === uid);
   if (merge?.seasonTeamNames?.[year]) return merge.seasonTeamNames[year];
+  // ESPN team names change yearly: a season is named as the team was called then.
+  const then = teamFirst() && ownerMap[canonicalUserId(uid)]?.teams?.[year];
+  if (then) return TEAM_NAME_ALIASES[then] || then;
   // Fall back to ownerMap display name with alias applied
   const raw = ownerMap[canonicalUserId(uid)]?.display_name || ownerMap[uid]?.display_name || uid;
   return TEAM_NAME_ALIASES[raw] || raw;
 }
 
-// Team name under the username (site rule: username first, team second).
+// ESPN's order: team name on top, the owner's name under it.
+const teamFirst = () => IS_ESPN && OWNER_LABEL === "team";
+// A name for something that happened in one season.
+const nameIn = (uid, year) => teamFirst() ? displayNameForSeason(uid, year) : (ownerMap[uid]?.display_name || uid);
+
+// Team name under the username (ESPN: owner under the team name).
 // A season's own team name, or the newest one for All Time / career lists.
 function ownerTeamName(uid, year) {
   const t = ownerMap[uid]?.teams;
@@ -121,9 +130,9 @@ function ownerTeamName(uid, year) {
 // or has none at all; a blank placeholder otherwise, so every row in a table
 // or list keeps the same height.
 function ownerTeamLine(uid, year, name) {
-  if (OWNER_LABEL === "team") return "";
-  if (!Object.values(ownerMap).some(o => o.teams)) return "";
-  const tn = ownerTeamName(uid, year);
+  if (OWNER_LABEL === "team" && !teamFirst()) return "";
+  if (!teamFirst() && !Object.values(ownerMap).some(o => o.teams)) return "";
+  const tn = teamFirst() ? (ownerMap[uid]?.person || "") : ownerTeamName(uid, year);
   const show = tn && tn !== name && canonicalName(tn) !== name;
   return `<span class="own-team"${show ? ` title="${escHtml(tn)}"` : ""}>${show ? escHtml(tn) : "&nbsp;"}</span>`;
 }
@@ -769,6 +778,7 @@ async function fetchAllSeasons() {
             usersSeen[cuid].display_name = canonicalName(rawName);
           }
         }
+        if (u.display_name && (cuid === u.user_id || !usersSeen[cuid].person)) usersSeen[cuid].person = u.display_name;
         const tn = (u.metadata?.team_name || "").trim();
         if (tn) (usersSeen[cuid].teams ||= {})[year] = tn;
       });
@@ -837,7 +847,8 @@ function switchTab(tab, btn) {
     espnKey: LEAGUE_CONFIG.espnKey,
     season: Math.max(...Object.keys(LEAGUE_CONFIG.seasons).map(Number)),
     leagueName: LEAGUE_CONFIG.name,
-    ownerName: id => ownerMap[canonicalUserId(id)]?.display_name || id,
+    ownerName: id => ownerMap[canonicalUserId(id)]?.[teamFirst() ? "person" : "display_name"] || id,
+    teamFirst: teamFirst(),
     rules: LEAGUE_CONFIG.recapRules,
   } : { seasons: LEAGUE_CONFIG.seasons, players: () => playerMap, rules: LEAGUE_CONFIG.recapRules });
 }
@@ -1140,7 +1151,10 @@ function sortStandings(year, col, dir) {
 function buildOwnerDropdowns() {
   const selects = ["h2hOwner1", "h2hOwner2", "tradeOwner1", "tradeOwner2"];
   const owners = allOwnerIds
-    .map(id => ({ id, name: ownerMap[id]?.display_name || id }))
+    .map(id => {
+      const name = ownerMap[id]?.display_name || id, person = teamFirst() && ownerMap[id]?.person;
+      return { id, name: person && person !== name ? `${name} (${person})` : name };
+    })
     .sort((a, b) => a.name.localeCompare(b.name));
 
   selects.forEach(sid => {
@@ -1492,8 +1506,8 @@ function loadRecords() {
         const uidA = canonicalUserId(sd.rosterUserMap[a.roster_id]);
         const uidB = canonicalUserId(sd.rosterUserMap[b.roster_id]);
         if (!uidA || !uidB) return;
-        const nameA = ownerMap[uidA]?.display_name || uidA;
-        const nameB = ownerMap[uidB]?.display_name || uidB;
+        const nameA = nameIn(uidA, year);
+        const nameB = nameIn(uidB, year);
 
         const multi = (a.weeks || 1) > 1;   // ESPN two-week playoff round — counts as a game, not a single-week score
         allGames.push({ uid: uidA, name: nameA, year, week, pts: a.points, oppPts: b.points, win: a.points > b.points, opp: nameB, multi });
@@ -1548,7 +1562,7 @@ function loadRecords() {
       const pf = (r.settings?.fpts || 0) + (r.settings?.fpts_decimal || 0) / 100;
       if (pf === 0) return;
       const key = `${uid}:${year}`;
-      seasonPF[key] = { uid, name: ownerMap[uid]?.display_name || uid, year, totalPF: pf };
+      seasonPF[key] = { uid, name: nameIn(uid, year), year, totalPF: pf };
     });
   });
   const topScoringSeasons = Object.values(seasonPF)

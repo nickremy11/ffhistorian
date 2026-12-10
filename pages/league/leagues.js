@@ -17,8 +17,8 @@
 //                 ids are "espn_{espnId}_{season}"; espnKey = worker ESPN_LEAGUES key)
 //   format        "dynasty" → FantasyCalc trade market, rookie-draft picks
 //                 "redraft" → in-league PPG on trades
-//   ownerName     "team" | "user" — what names an owner. Default: the username
-//                 (site-wide rule, Dec 2026); "team" opts a league back into team names
+//   ownerName     "team" | "user" — what names an owner. Default: team name (owner
+//                 underneath) for ESPN, username (team name underneath) otherwise
 //   seasons       { year: leagueId }      draftIds  { year: draftId }  (traded picks)
 //   hasDivisions  show the Div column / division titles
 //   ownershipMerges  [{ legacyUserId, canonicalUserId, seasonTeamNames? }] — one
