@@ -316,6 +316,10 @@ Every league page has a **📰 Recap** tab: playoff picture, still in the hunt, 
 (dynasty only) the projected next-season draft order. One shared file — `league/league.js` adds the
 tab, the `#recapContent` panel and an `rcOpen(...)` call in `switchTab`.
 
+- **⭐ Weekly High Scorers** (`rcHighScorers`): the top score of each banked regular-season week, with its own
+  **Copy High Scorers** button (separate from Copy recap) → `Weekly High Scorers` / `1. @username 142.50` per week,
+  ties joined with `&`. `@` only on Sleeper leagues (ESPN names aren't chat handles). Payout info isn't read yet.
+
 - **Playoff %** is sleeper-helper's own engine (`shared-utils.js` + `league-engine.js`, loaded
   from helper.ffhistorian.com on first open — bump `RC_ENGINE_V` with helper's `?v=` stamp).
   Simulated from banked weeks with Sleeper weekly projections (`/api/projections/:season/:week`).

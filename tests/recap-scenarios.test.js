@@ -98,3 +98,15 @@ test("H2H tiebreak uses earlier meetings", { skip: !have && "sleeper-helper not 
   const sp = X.rcScenarios({ teams: TEAMS, pairs: [[1, 2], [3, 4]], median: false, playoffTeams: 2, byeSlots: 0 });
   assert.ok(!X.rcScenLines(sp, 3, name, 2).find(g => g.goal === "playoff").lines.includes("A beats B"));
 });
+
+test("weekly high scorers: top score per banked week, ties listed, @ only for Sleeper", { skip: !have && "sleeper-helper not beside this repo" }, () => {
+  const X = load();
+  const teams = [{ rid: 1, owner: "alice" }, { rid: 2, owner: "bob" }, { rid: 3, owner: "cy" }];
+  const weekRows = {
+    2: [{ rid: 1, pts: 100 }, { rid: 2, pts: 140.5 }, { rid: 3, pts: 90 }],
+    1: [{ rid: 1, pts: 120.25 }, { rid: 2, pts: 120.25 }, { rid: 3, pts: 80 }],
+  };
+  const m = { source: "sleeper", teams, weekRows };
+  assert.strictEqual(X.rcHighText(m), "Weekly High Scorers\n\n1. @alice & @bob 120.25\n2. @bob 140.50");
+  assert.strictEqual(X.rcHighText({ ...m, source: "espn" }), "Weekly High Scorers\n\n1. alice & bob 120.25\n2. bob 140.50");
+});

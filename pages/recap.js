@@ -319,6 +319,39 @@ function rcPickHolder(tradedPicks, season, round, origRid) {
   return tp ? Number(tp.owner_id) : Number(origRid);
 }
 
+// Highest score of each banked week → [{week, winners: [{owner, pts}]}] (a tie
+// at the top lists everyone). Regular season only; median games don't matter.
+function rcHighScorers(m) {
+  const owner = Object.fromEntries(m.teams.map(t => [t.rid, t.owner]));
+  const out = [];
+  for (const w of Object.keys(m.weekRows || {}).map(Number).sort((a, b) => a - b)) {
+    const rows = m.weekRows[w].filter(r => owner[r.rid] != null);
+    if (!rows.length) continue;
+    const top = Math.max(...rows.map(r => r.pts));
+    out.push({ week: w, winners: rows.filter(r => r.pts === top).map(r => ({ owner: owner[r.rid], pts: r.pts })) });
+  }
+  return out;
+}
+// Two decimals, the way Sleeper shows a score.
+const rcScore = v => Number(v).toFixed(2);
+// "@" only means something in a Sleeper chat — ESPN names are plain.
+const rcMention = (m, name) => m.source === "sleeper" ? `@${name}` : name;
+function rcHighText(m) {
+  const lines = rcHighScorers(m).map(({ week, winners }) =>
+    `${week}. ${winners.map(x => rcMention(m, x.owner)).join(" & ")} ${rcScore(winners[0].pts)}`);
+  return ["Weekly High Scorers", "", ...lines].join("\n");
+}
+function rcHighHtml(m) {
+  const hs = rcHighScorers(m);
+  if (!hs.length) return `<p class="rc-empty">No weeks have been scored yet.</p>`;
+  const rows = hs.map(({ week, winners }) => `<tr>
+      <td class="rc-pos">${week}</td>
+      <td class="rc-owner"><span class="rc-owner-name">${winners.map(x => rcEsc(x.owner)).join(" &amp; ")}</span></td>
+      <td>${rcScore(winners[0].pts)}</td></tr>`).join("");
+  return `<div class="standings-wrap"><table class="standings-table rc-table">
+    <thead><tr><th>Wk</th><th>Owner</th><th>Score</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
 // ── Model assembly (pure) ───────────────────────────────────────────────────
 
 // Shared tail for both sources: records → statuses → odds → groups.
@@ -355,6 +388,7 @@ function rcFinishModel(base, weekRows, sim) {
   const seeded = base.teams.filter(t => t.standing <= base.playoffTeams);
   return {
     ...base,
+    weekRows,
     gamesLeft,
     scenarios: scen, scenWeek: scen ? base.futureWeeks[0] : null,
     oddsFallback: !!sim?.fallback,
@@ -671,6 +705,7 @@ function rcHtml(m) {
       </div>
       <div class="rc-actions">
         <button class="lookup-btn rc-btn" onclick="rcCopy()">⧉ Copy recap</button>
+        ${m.weekRows && Object.keys(m.weekRows).length ? `<button class="lookup-btn rc-btn" onclick="rcCopy('high')">⧉ Copy High Scorers</button>` : ""}
         ${m.scenarios && rcScenRows(m).live.length ? `<button class="lookup-btn rc-btn" onclick="rcCopy('scen')">⧉ Copy What It Takes</button>` : ""}
         <button class="lookup-btn rc-btn" onclick="rcGenerate(true)">↻ Regenerate</button>
       </div>
@@ -680,6 +715,7 @@ function rcHtml(m) {
     ${section("🔥 Still in the Hunt", rcTeamTable(m.groups.hunt, m))}
     ${section("💀 Eliminated", rcTeamTable(m.groups.out, m))}
     ${m.scenarios ? section(`🧮 Week ${m.scenWeek}: What It Takes`, rcScenHtml(m)) : ""}
+    ${section("⭐ Weekly High Scorers", rcHighHtml(m))}
     ${m.draft ? section(`📋 Projected ${rcEsc(m.draft.season)} Draft Order`, rcDraftHtml(m)) : ""}
     <p class="rc-note">Playoff % — ${RC_SIMS.toLocaleString()} simulations of the remaining schedule from each team's
       current record, using ${m.oddsFallback ? "each team's average score so far (weekly projections weren't available)"
@@ -787,7 +823,7 @@ function rcScenCopyHtml(m) {
       : `<li><b>${e(x.label)}</b>, any of:<ul>${x.ways.map(w => `<li>${e(w)}</li>`).join("")}</ul></li>`).join("")}</ul>`).join("");
   return `<p><b>🧮 Week ${m.scenWeek}: What It Takes</b></p>${body}`;
 }
-// part: "recap" (standings + draft order) or "scen" (the What It Takes block on
+// part: "recap" (standings + draft order), "high" (weekly high scorers) or "scen" (the What It Takes block on
 // its own — no title, since it's posted after the recap in the same thread).
 function rcText(m, part = "recap") {
   const rec = t => m.median
@@ -797,6 +833,7 @@ function rcText(m, part = "recap") {
     + (m.gamesLeft > 0 && t.bye ? " · CLINCHED BYE" : m.gamesLeft > 0 && t.playoff ? " · CLINCHED" : "");
   const block = (title, rows) => rows.length ? [`${title}`, ...rows.map(line), ""] : [];
   const title = `${m.leagueName ? m.leagueName + " — " : ""}${m.season} Week ${m.lastWeek} Recap`;
+  if (part === "high") return rcHighText(m);
   const out = part === "scen" ? [] : [
     title, rcRulesText(m), "",
     ...block("🏆 PLAYOFF PICTURE", m.groups.playoff),
@@ -927,7 +964,7 @@ async function rcCopy(part = "recap") {
         "text/html": new Blob([rcScenCopyHtml(RC.model)], { type: "text/html" }),
       })]);
     } else await navigator.clipboard.writeText(text);
-    if (typeof showToast === "function") showToast(part === "scen" ? "What It Takes copied" : "Recap copied");
+    if (typeof showToast === "function") showToast(part === "scen" ? "What It Takes copied" : part === "high" ? "High scorers copied" : "Recap copied");
   } catch {
     window.prompt("Copy the recap:", text);
   }
@@ -935,5 +972,5 @@ async function rcCopy(part = "recap") {
 
 if (typeof module !== "undefined") {
   module.exports = { rcScenarios, rcScenLines, rcPairsFromRows, rcRecords, rcClinchStatus, rcH2h, rcOrderTeams, rcRulesText, rcDraftSlots, rcPlayoffFinish, rcPickHolder,
-                     rcBuildSleeper, rcBuildEspn, rcText, rcHtml, rcNameKey };
+                     rcBuildSleeper, rcBuildEspn, rcText, rcHighScorers, rcHighText, rcHtml, rcNameKey };
 }
