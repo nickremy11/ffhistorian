@@ -580,6 +580,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   await buildDraftPickMap();
   buildOwnerDropdowns();
   loadStandings("alltime");
+  // /l/{id}#recap (linked from Commish's Corner) opens straight on the Recap tab.
+  if (location.hash === "#recap") document.querySelector(".tab-btn[onclick*=\"'recap'\"]")?.click();
 });
 
 function buildYearPills() {
