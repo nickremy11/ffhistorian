@@ -829,7 +829,7 @@ function rcText(m, part = "recap") {
   const rec = t => m.median
     ? `${rcRec(t.withMed)} (w/o med ${rcRec(t.h2h)}, AP ${rcRec(t.ap)})`
     : `${rcRec(t.h2h)} (w/ med ${rcRec(t.withMed)}, AP ${rcRec(t.ap)})`;
-  const line = t => `${t.standing}. ${rcMention(m, t.owner)} — ${rec(t)} · ${rcPts(t.pf)} PF · ${rcPct(t.odds, t)}`
+  const line = t => `${t.standing}. ${rcMention(m, t.owner)} — ${rec(t)} · ${rcPts(t.pf)} PF`
     + (m.gamesLeft > 0 && t.bye ? " · CLINCHED BYE" : m.gamesLeft > 0 && t.playoff ? " · CLINCHED" : "");
   const block = (title, rows) => rows.length ? [`${title}`, ...rows.map(line), ""] : [];
   const title = `${m.leagueName ? m.leagueName + " — " : ""}${m.season} Week ${m.lastWeek} Recap`;
@@ -867,6 +867,10 @@ function rcText(m, part = "recap") {
     if (done && shown.length < picks.length) {
       out.push(`1.${pad(shown.length + 1)}–1.${pad(picks.length)} Determined by the playoffs`);
     }
+  }
+  // Regular season over: point readers at the full page (the tables above are the short version).
+  if (m.gamesLeft === 0 && part === "recap" && typeof location !== "undefined" && location.origin && location.origin !== "null") {
+    out.push("", `See the full breakdown here: ${location.origin}${location.pathname}`);
   }
   return out.join("\n").trim();
 }
