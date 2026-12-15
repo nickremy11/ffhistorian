@@ -705,8 +705,8 @@ function rcHtml(m) {
       </div>
       <div class="rc-actions">
         <button class="lookup-btn rc-btn" onclick="rcCopy()">⧉ Copy recap</button>
-        ${m.weekRows && Object.keys(m.weekRows).length ? `<button class="lookup-btn rc-btn" onclick="rcCopy('high')">⧉ Copy High Scorers</button>` : ""}
         ${m.scenarios && rcScenRows(m).live.length ? `<button class="lookup-btn rc-btn" onclick="rcCopy('scen')">⧉ Copy What It Takes</button>` : ""}
+        ${m.weekRows && Object.keys(m.weekRows).length ? `<button class="lookup-btn rc-btn" onclick="rcCopy('high')">⧉ Copy High Scorers</button>` : ""}
         <button class="lookup-btn rc-btn" onclick="rcGenerate(true)">↻ Regenerate</button>
       </div>
     </div>
@@ -715,8 +715,8 @@ function rcHtml(m) {
     ${section("🔥 Still in the Hunt", rcTeamTable(m.groups.hunt, m))}
     ${section("💀 Eliminated", rcTeamTable(m.groups.out, m))}
     ${m.scenarios ? section(`🧮 Week ${m.scenWeek}: What It Takes`, rcScenHtml(m)) : ""}
-    ${section("⭐ Weekly High Scorers", rcHighHtml(m))}
     ${m.draft ? section(`📋 Projected ${rcEsc(m.draft.season)} Draft Order`, rcDraftHtml(m)) : ""}
+    ${section("⭐ Weekly High Scorers", rcHighHtml(m))}
     <p class="rc-note">Playoff % — ${RC_SIMS.toLocaleString()} simulations of the remaining schedule from each team's
       current record, using ${m.oddsFallback ? "each team's average score so far (weekly projections weren't available)"
       : "Sleeper's weekly projections for each roster's best lineup, scored with this league's settings"} — the same
@@ -725,10 +725,10 @@ function rcHtml(m) {
 }
 
 // Teams in standings order with something still to clinch; the rest in one line.
-function rcScenRows(m) {
+function rcScenRows(m, mention = false) {
   const sc = m.scenarios;
   const byRid = Object.fromEntries(m.teams.map(t => [t.rid, t]));
-  const name = rid => byRid[rid]?.owner || String(rid);
+  const name = rid => byRid[rid]?.owner ? (mention ? rcMention(m, byRid[rid].owner) : byRid[rid].owner) : String(rid);
   const live = [], settled = [];
   for (const t of m.teams) {
     const g = rcScenLines(sc, t.rid, name, m.playoffTeams);
@@ -804,8 +804,8 @@ function rcSetRule(key, val) {
 // What It Takes as data, shared by the plain-text and the formatted copy.
 // [{owner, goals: [{label, text} | {label, ways: [..]}]}]
 function rcScenCopyRows(m) {
-  return rcScenRows(m).live.map(({ t, g }) => ({
-    owner: t.owner,
+  return rcScenRows(m, true).live.map(({ t, g }) => ({
+    owner: rcMention(m, t.owner),
     goals: g.flatMap(x => {
       if (x.clinched) return [{ label: x.label, text: "✅ clinched" }];
       if (x.out) return x.goal === "playoff" ? [{ label: x.label, text: "❌ out of reach" }] : [];
@@ -829,7 +829,7 @@ function rcText(m, part = "recap") {
   const rec = t => m.median
     ? `${rcRec(t.withMed)} (w/o med ${rcRec(t.h2h)}, AP ${rcRec(t.ap)})`
     : `${rcRec(t.h2h)} (w/ med ${rcRec(t.withMed)}, AP ${rcRec(t.ap)})`;
-  const line = t => `${t.standing}. ${t.owner} — ${rec(t)} · ${rcPts(t.pf)} PF · ${rcPct(t.odds, t)}`
+  const line = t => `${t.standing}. ${rcMention(m, t.owner)} — ${rec(t)} · ${rcPts(t.pf)} PF · ${rcPct(t.odds, t)}`
     + (m.gamesLeft > 0 && t.bye ? " · CLINCHED BYE" : m.gamesLeft > 0 && t.playoff ? " · CLINCHED" : "");
   const block = (title, rows) => rows.length ? [`${title}`, ...rows.map(line), ""] : [];
   const title = `${m.leagueName ? m.leagueName + " — " : ""}${m.season} Week ${m.lastWeek} Recap`;
@@ -838,7 +838,8 @@ function rcText(m, part = "recap") {
     title, rcRulesText(m), "",
     ...block("🏆 PLAYOFF PICTURE", m.groups.playoff),
     ...block("🔥 STILL IN THE HUNT", m.groups.hunt),
-    ...block("💀 ELIMINATED", m.groups.out),
+    // Once the regular season is over everyone outside the seeds is out — no need to list them.
+    ...(m.gamesLeft > 0 ? block("💀 ELIMINATED", m.groups.out) : []),
   ];
   if (m.scenarios && part === "scen") {
     out.push(`🧮 WEEK ${m.scenWeek}: WHAT IT TAKES`, "");
@@ -854,8 +855,17 @@ function rcText(m, part = "recap") {
   }
   if (m.draft && part !== "scen") {
     out.push(`📋 PROJECTED ${m.draft.season} DRAFT ORDER (Round 1)`);
-    for (const p of m.draft.byRound[0]) {
-      out.push(`1.${String(p.slot).padStart(2, "0")} ${p.holder.owner}${p.traded ? ` (via ${p.orig.owner})` : ""} — ${rcPts(p.orig.maxPf ?? p.orig.pf)} Max PF`);
+    // Regular season done: only the non-playoff teams are settled; the playoff spots are the end of the list.
+    const done = m.gamesLeft === 0;
+    const inPo = new Set(m.groups.playoff.map(t => t.rid));
+    const pad = n => String(n).padStart(2, "0");
+    const picks = m.draft.byRound[0];
+    const shown = done ? picks.filter(p => !inPo.has(p.orig.rid)) : picks;
+    for (const p of shown) {
+      out.push(`1.${pad(p.slot)} ${rcMention(m, p.holder.owner)}${p.traded ? ` (via ${rcMention(m, p.orig.owner)})` : ""} — ${rcPts(p.orig.maxPf ?? p.orig.pf)} Max PF`);
+    }
+    if (done && shown.length < picks.length) {
+      out.push(`1.${pad(shown.length + 1)}–1.${pad(picks.length)} Determined by the playoffs`);
     }
   }
   return out.join("\n").trim();
