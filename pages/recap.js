@@ -704,7 +704,8 @@ function rcHtml(m) {
         <div class="rc-sub">${rcEsc(sub)}</div>
       </div>
       <div class="rc-actions">
-        <button class="lookup-btn rc-btn" onclick="rcCopy()">⧉ Copy recap</button>
+        <button class="lookup-btn rc-btn" onclick="rcCopy('playoff')">⧉ Copy Playoff Picture</button>
+        ${m.draft ? `<button class="lookup-btn rc-btn" onclick="rcCopy('draft')">⧉ Copy Draft Order</button>` : ""}
         ${m.scenarios && rcScenRows(m).live.length ? `<button class="lookup-btn rc-btn" onclick="rcCopy('scen')">⧉ Copy What It Takes</button>` : ""}
         ${m.weekRows && Object.keys(m.weekRows).length ? `<button class="lookup-btn rc-btn" onclick="rcCopy('high')">⧉ Copy High Scorers</button>` : ""}
         <button class="lookup-btn rc-btn" onclick="rcGenerate(true)">↻ Regenerate</button>
@@ -720,7 +721,7 @@ function rcHtml(m) {
     <p class="rc-note">Playoff % — ${RC_SIMS.toLocaleString()} simulations of the remaining schedule from each team's
       current record, using ${m.oddsFallback ? "each team's average score so far (weekly projections weren't available)"
       : "Sleeper's weekly projections for each roster's best lineup, scored with this league's settings"} — the same
-      engine as helper.ffhistorian.com. Clinched / eliminated are mathematical: a team that could still tie on record counts as able to pass you.
+      engine. Clinched / eliminated are mathematical: a team that could still tie on record counts as able to pass you.
       ${m.unmatched ? `${m.unmatched} rostered ESPN player${m.unmatched === 1 ? "" : "s"} couldn't be matched to a projection.` : ""}</p>`;
 }
 
@@ -823,9 +824,9 @@ function rcScenCopyHtml(m) {
       : `<li><b>${e(x.label)}</b>, any of:<ul>${x.ways.map(w => `<li>${e(w)}</li>`).join("")}</ul></li>`).join("")}</ul>`).join("");
   return `<p><b>🧮 Week ${m.scenWeek}: What It Takes</b></p>${body}`;
 }
-// part: "recap" (standings + draft order), "high" (weekly high scorers) or "scen" (the What It Takes block on
+// part: "playoff" (the playoff picture), "draft" (projected draft order), "high" (weekly high scorers) or "scen" (the What It Takes block on
 // its own — no title, since it's posted after the recap in the same thread).
-function rcText(m, part = "recap") {
+function rcText(m, part = "playoff") {
   const rec = t => m.median
     ? `${rcRec(t.withMed)} (w/o med ${rcRec(t.h2h)}, AP ${rcRec(t.ap)})`
     : `${rcRec(t.h2h)} (w/ med ${rcRec(t.withMed)}, AP ${rcRec(t.ap)})`;
@@ -834,7 +835,7 @@ function rcText(m, part = "recap") {
   const block = (title, rows) => rows.length ? [`${title}`, ...rows.map(line), ""] : [];
   const title = `${m.leagueName ? m.leagueName + " — " : ""}${m.season} Week ${m.lastWeek} Recap`;
   if (part === "high") return rcHighText(m);
-  const out = part === "scen" ? [] : [
+  const out = part !== "playoff" ? [] : [
     title, rcRulesText(m), "",
     ...block("🏆 PLAYOFF PICTURE", m.groups.playoff),
     ...block("🔥 STILL IN THE HUNT", m.groups.hunt),
@@ -853,7 +854,7 @@ function rcText(m, part = "recap") {
       out.push("");
     }
   }
-  if (m.draft && part !== "scen") {
+  if (m.draft && part === "draft") {
     out.push(`📋 PROJECTED ${m.draft.season} DRAFT ORDER (Round 1)`);
     // Regular season done: only the non-playoff teams are settled; the playoff spots are the end of the list.
     const done = m.gamesLeft === 0;
@@ -869,7 +870,7 @@ function rcText(m, part = "recap") {
     }
   }
   // Regular season over: point readers at the full page (the tables above are the short version).
-  if (m.gamesLeft === 0 && part === "recap" && typeof location !== "undefined" && location.origin && location.origin !== "null") {
+  if (m.gamesLeft === 0 && part === "playoff" && typeof location !== "undefined" && location.origin && location.origin !== "null") {
     out.push("", `See the full breakdown here: ${location.origin}${location.pathname}`);
   }
   return out.join("\n").trim();
@@ -966,7 +967,7 @@ function rcSetRound(r) {
   if (RC.model) rcRoot().innerHTML = rcHtml(RC.model);
 }
 
-async function rcCopy(part = "recap") {
+async function rcCopy(part = "playoff") {
   if (!RC.model) return;
   const text = rcText(RC.model, part);
   try {
@@ -978,7 +979,7 @@ async function rcCopy(part = "recap") {
         "text/html": new Blob([rcScenCopyHtml(RC.model)], { type: "text/html" }),
       })]);
     } else await navigator.clipboard.writeText(text);
-    if (typeof showToast === "function") showToast(part === "scen" ? "What It Takes copied" : part === "high" ? "High scorers copied" : "Recap copied");
+    if (typeof showToast === "function") showToast(part === "scen" ? "What It Takes copied" : part === "high" ? "High scorers copied" : part === "draft" ? "Draft order copied" : "Playoff picture copied");
   } catch {
     window.prompt("Copy the recap:", text);
   }
