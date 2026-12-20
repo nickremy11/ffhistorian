@@ -973,7 +973,7 @@ function getOwnerRecord(years) {
   function ensure(uid) {
     if (!records[uid]) records[uid] = {
       w:0, l:0, t:0, pf:0, pa:0, games:0,
-      apW:0, apL:0, apT:0,
+      apW:0, apL:0, apT:0, medW:0, medL:0, medT:0,
       playoffs:0, divTitles:0, finals:0, champs:0,
       seasonAwards: {},
     };
@@ -991,6 +991,9 @@ function getOwnerRecord(years) {
     });
 
     // ── W/L/T + PF/PA from team.record.overall ──────────
+    // Held per season and added after the schedule is read: a league that plays the
+    // median banks it inside these totals, and it's taken back out below.
+    const recByUid = {};
     sd.teams.forEach(t => {
       const uid = teamOwner[t.id];
       if (!uid) return;
@@ -998,9 +1001,8 @@ function getOwnerRecord(years) {
       if (!records[uid].seasonAwards[yr]) records[uid].seasonAwards[yr] = [];
       const rec = t.record?.overall;
       if (rec) {
-        records[uid].w  += rec.wins   || 0;
-        records[uid].l  += rec.losses || 0;
-        records[uid].t  += rec.ties   || 0;
+        const o = recByUid[uid] ||= { w: 0, l: 0, t: 0 };
+        o.w += rec.wins || 0; o.l += rec.losses || 0; o.t += rec.ties || 0;
         // pointsFor/pointsAgainst only available in modern years via record
         // For legacy years we'll compute from schedule
       }
@@ -1062,6 +1064,33 @@ function getOwnerRecord(years) {
           else                    records[e.uid].apT++;
         });
       });
+    });
+
+    // ── Median games ─────────────────────────────────────
+    // Each regular-season week the top half of scores win; a tie straddling the cut is
+    // a tie (the shared Record Book's rule). ESPN carries no "plays the median" flag, so
+    // a record holding more results than games played is read as a median league.
+    const med = {};
+    Object.values(weekMap).forEach(entries => {
+      if (entries.length < 2) return;
+      const sorted = entries.map(e => e.pts).sort((a, b) => b - a);
+      const half = Math.floor(sorted.length / 2);
+      const hi = sorted[half - 1], lo = sorted[half];
+      entries.forEach(e => {
+        const m = med[e.uid] ||= { w: 0, l: 0, t: 0 };
+        if (hi > lo) { if (e.pts >= hi) m.w++; else m.l++; }
+        else if (e.pts > hi) m.w++; else if (e.pts < hi) m.l++; else m.t++;
+      });
+    });
+    Object.entries(recByUid).forEach(([uid, o]) => {
+      const m = med[uid] || { w: 0, l: 0, t: 0 };
+      const playsMedian = (o.w + o.l + o.t) > (gamesFromSchedule[uid] || 0) && (gamesFromSchedule[uid] || 0) > 0;
+      const hW = playsMedian ? Math.max(0, o.w - m.w) : o.w;
+      const hL = playsMedian ? Math.max(0, o.l - m.l) : o.l;
+      const hT = playsMedian ? Math.max(0, o.t - m.t) : o.t;
+      const r = records[uid];
+      r.w += hW; r.l += hL; r.t += hT;
+      r.medW += hW + m.w; r.medL += hL + m.l; r.medT += hT + m.t;
     });
 
     // ── Playoff appearances ───────────────────────────────
@@ -1193,9 +1222,10 @@ function renderStandings(year, sortCol, sortDir) {
     const apTotal = (r.apW + r.apL + r.apT) || 1;
     const apPct = r.apW / apTotal;
     const diff  = wpct - apPct;
+    const medPct = (r.medW + r.medT / 2) / ((r.medW + r.medL + r.medT) || 1);   // sorts w/ Median
     const pfg   = r.games > 0 ? r.pf / r.games : 0;
     const pag   = r.games > 0 ? r.pa / r.games : 0;
-    return { uid, ...r, wpct, apPct, diff, pfg, pag };
+    return { uid, ...r, wpct, apPct, diff, pfg, pag, medPct };
   });
 
   rows.sort((a, b) => {
@@ -1230,6 +1260,7 @@ function renderStandings(year, sortCol, sortDir) {
     { key:"l",      label:"L",        sortable:true,  heat:false },
     { key:"t",      label:"T",        sortable:true,  heat:false },
     { key:"wpct",   label:"Win%",     sortable:true,  heat:true  },
+    { key:"medPct", label:"w/ Median", sortable:true, heat:false },
     { key:"pfg",    label:"PF/G",     sortable:true,  heat:true  },
     { key:"pag",    label:"PA/G",     sortable:true,  heat:true, invert:true },
     { key:"apW",    label:"AP W",     sortable:true,  heat:false, divider:true },
@@ -1279,6 +1310,7 @@ function renderStandings(year, sortCol, sortDir) {
       <td>${r.l}</td>
       <td>${r.t}</td>
       <td ${hc("wpct")}>${(r.wpct*100).toFixed(2)}%</td>
+      <td title="Head-to-head plus a game against the league median each regular-season week">${r.medW}–${r.medL}${r.medT ? `–${r.medT}` : ""}</td>
       <td ${hc("pfg")}>${r.pfg.toFixed(2)}</td>
       <td ${hc("pag",true)}>${r.pag.toFixed(2)}</td>
       <td class="col-divider">${r.apW}</td>
@@ -1295,7 +1327,7 @@ function renderStandings(year, sortCol, sortDir) {
   });
 
   html += `</tbody></table></div>
-    <p class="standings-footnote">* Regular season only &nbsp;·&nbsp; Win% = W / (W+L+T) &nbsp;·&nbsp; ${showAllTime ? "⭐ = Championship &nbsp;·&nbsp;" : ""} Color = rank within column </p>`;
+    <p class="standings-footnote">* Regular season only &nbsp;·&nbsp; Win% = W / (W+L+T), head-to-head &nbsp;·&nbsp; w/ Median adds a game vs the league median each week &nbsp;·&nbsp; ${showAllTime ? "⭐ = Championship &nbsp;·&nbsp;" : ""} Color = rank within column </p>`;
   container.innerHTML = html;
 }
 

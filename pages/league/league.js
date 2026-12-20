@@ -986,8 +986,15 @@ function renderStandings(year, sortCol, sortDir) {
     // A median league (settings.league_average_match === 1) banks TWO results a
     // week — the opponent and the league median — so W+L+T is twice the games
     // actually played. PF/PA cover one score a week; divide by real games.
-    const medianLeague = Number(sd.leagueInfo?.settings?.league_average_match) === 1;
+    // ESPN (converted to Sleeper's shape) carries no flag, so there a record holding
+    // clearly more results than games played is read as a median league.
+    const medFlag = sd.leagueInfo?.settings?.league_average_match;
     const medRes = seasonMedianResults(sd);
+    const medianLeague = Number(medFlag) === 1 || (medFlag == null && sd.rosters.some(r => {
+      const m = medRes[r.roster_id], games = m ? m.w + m.l + m.t : 0;
+      const results = (r.settings?.wins || 0) + (r.settings?.losses || 0) + (r.settings?.ties || 0);
+      return games >= 2 && results > games * 1.5;
+    }));
 
     sd.rosters.forEach(r => {
       const rawUid = r.owner_id;

@@ -94,7 +94,9 @@ standings columns drop out (`tier: "sec"` under 900px, `"ter"` under 560px in th
 game against the league median each regular-season week (top half of scores win, `seasonMedianResults`
 in `league.js`, the Recap's rule). A median league's platform record already includes those games, so
 they're taken back out for W/L; a non-median league gets them added for w/ Median. No percentage on
-the median record, by choice.
+the median record, by choice. ESPN carries no median flag, so an ESPN league whose record holds clearly more
+results than games played is read as a median league. Elite FFL's own page does the same
+(`getOwnerRecord` in `pages/eliteffl/index.html`).
 
 ## Any Sleeper league — `/l/{leagueId}`
 
