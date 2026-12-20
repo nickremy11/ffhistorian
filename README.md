@@ -90,6 +90,12 @@ never wider. Text scales with the viewport, and on narrow screens the least impo
 standings columns drop out (`tier: "sec"` under 900px, `"ter"` under 560px in the
 `cols` list in `renderStandings`).
 
+**Standings W/L is head-to-head only** in every league; a **w/ Median** column beside Win% adds a
+game against the league median each regular-season week (top half of scores win, `seasonMedianResults`
+in `league.js`, the Recap's rule). A median league's platform record already includes those games, so
+they're taken back out for W/L; a non-median league gets them added for w/ Median. No percentage on
+the median record, by choice.
+
 ## Any Sleeper league — `/l/{leagueId}`
 
 The same league page, for any Sleeper league, with no `leagues.js` entry. `pages/l/index.html`

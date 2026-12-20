@@ -887,6 +887,29 @@ function computeAllPlay(years) {
   return ap;
 }
 
+// One season's median games, per roster_id: each regular-season week the top half
+// of scores win, a tie straddling the cut is a tie (recap.js rcRecords' rule). Counted
+// for every league — a median league's platform record already includes them, a
+// non-median league's doesn't.
+function seasonMedianResults(sd) {
+  const out = {}; // roster_id → { w, l, t }
+  const poStart = Number(sd.leagueInfo?.settings?.playoff_week_start) || 15;
+  sd.matchupWeeks.forEach((week, i) => {
+    if (i + 1 >= poStart || !Array.isArray(week)) return;
+    const live = week.filter(m => m.points > 0 && m.matchup_id != null);
+    if (live.length < 2) return;
+    const sorted = live.map(m => m.points).sort((a, b) => b - a);
+    const half = Math.floor(sorted.length / 2);
+    const hi = sorted[half - 1], lo = sorted[half];   // lowest winning / highest losing score
+    live.forEach(m => {
+      const r = out[m.roster_id] ||= { w: 0, l: 0, t: 0 };
+      if (hi > lo) { if (m.points >= hi) r.w++; else r.l++; }
+      else if (m.points > hi) r.w++; else if (m.points < hi) r.l++; else r.t++;
+    });
+  });
+  return out;
+}
+
 let standingsSortCol = null;
 let standingsSortDir = 1; // 1 = desc, -1 = asc
 
@@ -964,6 +987,7 @@ function renderStandings(year, sortCol, sortDir) {
     // week — the opponent and the league median — so W+L+T is twice the games
     // actually played. PF/PA cover one score a week; divide by real games.
     const medianLeague = Number(sd.leagueInfo?.settings?.league_average_match) === 1;
+    const medRes = seasonMedianResults(sd);
 
     sd.rosters.forEach(r => {
       const rawUid = r.owner_id;
@@ -971,16 +995,27 @@ function renderStandings(year, sortCol, sortDir) {
       const uid = canonicalUserId(rawUid);
       if (!records[uid]) records[uid] = {
         wins: 0, losses: 0, ties: 0, pf: 0, pa: 0, gp: 0,
+        medW: 0, medL: 0, medT: 0,
         championships: 0, runnerUps: 0, thirdPlaces: 0,
         divTitles: 0, finalsApps: 0,
         playoffApps: 0,
         seasonNames: {}, seasonAwards: {}
       };
-      records[uid].wins   += (r.settings?.wins || 0);
-      records[uid].losses += (r.settings?.losses || 0);
-      records[uid].ties   += (r.settings?.ties || 0);
-      const results = (r.settings?.wins || 0) + (r.settings?.losses || 0) + (r.settings?.ties || 0);
-      records[uid].gp += medianLeague ? results / 2 : results;
+      // W/L/T is head-to-head only. A median league's platform record includes the
+      // median games, so they're taken back out; the "w/ Median" record adds them to
+      // every league's head-to-head.
+      const med = medRes[r.roster_id] || { w: 0, l: 0, t: 0 };
+      const sW = r.settings?.wins || 0, sL = r.settings?.losses || 0, sT = r.settings?.ties || 0;
+      const hW = medianLeague ? Math.max(0, sW - med.w) : sW;
+      const hL = medianLeague ? Math.max(0, sL - med.l) : sL;
+      const hT = medianLeague ? Math.max(0, sT - med.t) : sT;
+      records[uid].wins   += hW;
+      records[uid].losses += hL;
+      records[uid].ties   += hT;
+      records[uid].medW += hW + med.w;
+      records[uid].medL += hL + med.l;
+      records[uid].medT += hT + med.t;
+      records[uid].gp += hW + hL + hT;
       const pf = (r.settings?.fpts || 0) + (r.settings?.fpts_decimal || 0) / 100;
       const pa = (r.settings?.fpts_against || 0) + (r.settings?.fpts_against_decimal || 0) / 100;
       records[uid].pf += pf;
@@ -1051,6 +1086,7 @@ function renderStandings(year, sortCol, sortDir) {
     rec.apPct = a.w / apTotal;
     rec.wpPct = (rec.wins + rec.ties / 2) / total;   // a tie is half a win
     rec.diff  = rec.wpPct - rec.apPct; // positive = overachiever
+    rec.medPct = (rec.medW + rec.medT / 2) / ((rec.medW + rec.medL + rec.medT) || 1);   // sorts the w/ Median column
     const gp = rec.gp; // regular-season games played (median results not counted) — what PF/PA cover
     rec.pfpg = gp ? rec.pf / gp : 0;
     rec.papg = gp ? rec.pa / gp : 0;
@@ -1078,6 +1114,9 @@ function renderStandings(year, sortCol, sortDir) {
     { key: "losses", label: "L",       cell: r => r.losses },
     ...(anyTies ? [{ key: "ties", label: "T", cell: r => r.ties }] : []),
     { key: "wpPct",  label: "Win%",    cell: r => pct(r.wpPct), cls: "win-pct" },
+    { key: "medPct", label: "w/ Median", tier: "sec",
+      title: "Head-to-head plus a game against the league median each regular-season week (top half of scores win), whether or not the league played one",
+      cell: r => `${r.medW}–${r.medL}${anyTies || r.medT ? `–${r.medT}` : ""}` },
     { key: "pf",     label: "PF",      cell: r => r.pf.toFixed(2),   tier: "ter" },
     { key: "pa",     label: "PA",      cell: r => r.pa.toFixed(2),   tier: "sec" },
     { key: "pfpg",   label: "PF/G",    cell: r => r.pfpg.toFixed(2) },
@@ -1101,7 +1140,7 @@ function renderStandings(year, sortCol, sortDir) {
     if (!c.cell) return `<th>${c.label}</th>`;
     const active = col === c.key;
     const cls = [tierCls(c), active ? (dir === -1 ? "sort-desc" : "sort-asc") : ""].filter(Boolean).join(" ");
-    return `<th class="${cls}" onclick="sortStandings('${year}','${c.key}',${active ? dir * -1 : -1})">${c.label}</th>`;
+    return `<th class="${cls}"${c.title ? ` title="${c.title}"` : ""} onclick="sortStandings('${year}','${c.key}',${active ? dir * -1 : -1})">${c.label}</th>`;
   }).join("");
 
   let html = `<div class="standings-wrap"><table class="standings-table"><thead><tr>${thHTML}</tr></thead><tbody>`;
